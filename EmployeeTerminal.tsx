@@ -13,6 +13,7 @@ const EmployeeTerminal: React.FC = () => {
   const [attendance, setAttendance] = useState<AttendanceRecord[]>([]);
   const [activeAction, setActiveAction] = useState<AttendanceType | 'REGISTER' | null>(null);
   const [dbState, setDbState] = useState<'CONNECTING' | 'CONNECTED' | 'ERROR_CONFIG'>('CONNECTING');
+  const [hasKey, setHasKey] = useState<boolean>(true);
   
   const [regName, setRegName] = useState('');
   const [regEmployeeId, setRegEmployeeId] = useState('');
@@ -22,8 +23,32 @@ const EmployeeTerminal: React.FC = () => {
   const [status, setStatus] = useState<{ type: 'idle' | 'loading' | 'success' | 'error' | 'warning', message: string }>({ type: 'idle', message: '' });
 
   useEffect(() => {
+    checkApiKey();
     loadData();
   }, []);
+
+  const checkApiKey = async () => {
+    const envKey = (window as any).process?.env?.API_KEY;
+    if (!envKey) {
+      if ((window as any).aistudio) {
+        const selected = await (window as any).aistudio.hasSelectedApiKey();
+        setHasKey(selected);
+      } else {
+        setHasKey(false);
+      }
+    } else {
+      setHasKey(true);
+    }
+  };
+
+  const handleOpenKeyPicker = async () => {
+    if ((window as any).aistudio) {
+      await (window as any).aistudio.openSelectKey();
+      setHasKey(true); // Assume success per race condition guidelines
+      setStatus({ type: 'success', message: 'API Key Configured' });
+      setTimeout(() => setStatus({ type: 'idle', message: '' }), 2000);
+    }
+  };
 
   const loadData = async () => {
     const url = (window as any).process?.env?.SUPABASE_URL || '';
@@ -55,6 +80,12 @@ const EmployeeTerminal: React.FC = () => {
 
   const handleAttendanceScan = async (photo: string) => {
     if (!activeAction || activeAction === 'REGISTER') return;
+    
+    if (!hasKey && !(window as any).process?.env?.API_KEY) {
+      setStatus({ type: 'error', message: 'API Key Required. Click "Configure Biometrics".' });
+      return;
+    }
+
     setStatus({ type: 'loading', message: 'Analyzing Biometrics...' });
     
     try {
@@ -63,7 +94,6 @@ const EmployeeTerminal: React.FC = () => {
       if (result.recognized) {
         const user = users.find(u => u.name === result.name);
         if (user) {
-          // Rule 3: Check-in/out once per day
           const todayRecords = attendance.filter(r => r.userId === user.id && isToday(r.timestamp));
           const alreadyCheckedIn = todayRecords.some(r => r.type === 'CHECK_IN');
           const alreadyCheckedOut = todayRecords.some(r => r.type === 'CHECK_OUT');
@@ -85,7 +115,6 @@ const EmployeeTerminal: React.FC = () => {
               return;
             }
 
-            // Rule 2: 8-hour restriction
             const checkInRecord = todayRecords.find(r => r.type === 'CHECK_IN')!;
             const elapsedMs = Date.now() - checkInRecord.timestamp;
             const elapsedHours = elapsedMs / MS_PER_HOUR;
@@ -134,7 +163,13 @@ const EmployeeTerminal: React.FC = () => {
         setStatus({ type: 'error', message: result.message || 'Face Not Recognized' });
       }
     } catch (err: any) {
-      setStatus({ type: 'error', message: 'Verification Error. Check API.' });
+      console.error("Attendance Error:", err);
+      // Surface actual error message (e.g., API Key invalid, Quota)
+      setStatus({ type: 'error', message: err.message || 'Verification Error' });
+      
+      if (err.message?.includes('entity was not found') || err.message?.includes('API_KEY')) {
+        setHasKey(false);
+      }
     }
   };
 
@@ -147,7 +182,6 @@ const EmployeeTerminal: React.FC = () => {
     setStatus({ type: 'loading', message: 'Performing Duplicate Check...' });
 
     try {
-      // Rule 1: An image/person can't be saved with two names (Duplicate Check)
       const duplicateCheck = await recognizeFace(capturedPhoto, users);
       
       if (duplicateCheck.recognized) {
@@ -180,7 +214,7 @@ const EmployeeTerminal: React.FC = () => {
         setStatus({ type: 'error', message: 'Enrollment Failed.' });
       }
     } catch (err: any) {
-      setStatus({ type: 'error', message: 'Network error during enrollment.' });
+      setStatus({ type: 'error', message: err.message || 'Enrollment Error' });
     }
   };
 
@@ -189,7 +223,7 @@ const EmployeeTerminal: React.FC = () => {
       <div className="min-h-screen bg-slate-950 text-white flex items-center justify-center p-4">
         <div className="max-w-3xl w-full bg-slate-900 p-8 rounded-[3rem] border-2 border-emerald-500/20 shadow-3xl space-y-8">
            <h2 className="text-3xl font-black">Database Connection Required</h2>
-           <p className="text-slate-400">Please verify your Supabase environment variables.</p>
+           <p className="text-slate-400">Please verify your Supabase environment variables on Vercel.</p>
            <button onClick={() => window.location.reload()} className="w-full py-5 bg-white text-black font-black rounded-2xl hover:bg-slate-200">Retry Connection</button>
         </div>
       </div>
@@ -201,6 +235,21 @@ const EmployeeTerminal: React.FC = () => {
       <div className="absolute top-0 left-1/2 -translate-x-1/2 w-[1000px] h-[600px] bg-indigo-500/10 blur-[120px] rounded-full pointer-events-none" />
 
       <div className="max-w-2xl w-full space-y-8 relative z-10">
+        {!hasKey && (
+          <div className="bg-amber-500/10 border border-amber-500/20 p-6 rounded-[2rem] flex flex-col md:flex-row items-center justify-between gap-6 animate-in fade-in slide-in-from-top-4">
+             <div className="flex items-center gap-4">
+                <div className="w-12 h-12 bg-amber-500/20 rounded-2xl flex items-center justify-center text-amber-500">
+                   <svg className="h-6 w-6" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15 7a2 2 0 012 2m4 0a6 6 0 01-7.743 5.743L11 17H9v2H7v2H4a1 1 0 01-1-1v-2.586a1 1 0 01.293-.707l5.964-5.964A6 6 0 1121 9z" /></svg>
+                </div>
+                <div>
+                   <p className="font-black text-sm text-amber-500 tracking-tight">API Key Required</p>
+                   <p className="text-[10px] text-slate-400 font-bold uppercase tracking-widest">Connect to Gemini Biometrics</p>
+                </div>
+             </div>
+             <button onClick={handleOpenKeyPicker} className="px-8 py-3 bg-amber-500 text-black font-black rounded-xl text-xs uppercase tracking-widest hover:bg-amber-400 transition-all shadow-xl shadow-amber-500/20">Configure</button>
+          </div>
+        )}
+
         <header className="text-center space-y-3">
           <div className="bg-indigo-600 w-20 h-20 rounded-3xl flex items-center justify-center mx-auto shadow-2xl mb-6 border border-white/10 ring-8 ring-indigo-500/5">
             <svg className="h-10 w-10 text-white" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 11c0 3.517-1.009 6.799-2.753 9.571m-3.44-2.04l.054-.09A13.916 13.916 0 008 11a4 4 0 118 0c0 1.017-.07 2.019-.203 3" /></svg>
@@ -256,7 +305,7 @@ const EmployeeTerminal: React.FC = () => {
             )}
             
             {status.type !== 'idle' && (
-              <div className={`p-5 rounded-3xl text-center border-2 shadow-lg animate-in slide-in-from-top-4 flex items-center justify-center gap-3 ${
+              <div className={`p-5 rounded-3xl text-center border-2 shadow-lg animate-in slide-in-from-top-4 flex items-center justify-center gap-3 transition-all ${
                 status.type === 'success' ? 'bg-emerald-500/10 border-emerald-500/20 text-emerald-400' : 
                 status.type === 'error' ? 'bg-red-500/10 border-red-500/20 text-red-400' : 
                 status.type === 'warning' ? 'bg-amber-500/10 border-amber-500/20 text-amber-400' :
@@ -272,7 +321,7 @@ const EmployeeTerminal: React.FC = () => {
 
       <footer className="mt-16 text-slate-600 font-bold text-[10px] uppercase tracking-[0.5em] text-center opacity-50 flex flex-col gap-2">
         <span>VisionCheck AI • High Integrity Mode</span>
-        <span className="text-[8px] text-slate-500 tracking-[0.2em]">Mandatory 8h Shift Rule Active</span>
+        <span className="text-[8px] text-slate-500 tracking-[0.2em]">Secure Cloud Node • Powered by Gemini</span>
       </footer>
     </div>
   );

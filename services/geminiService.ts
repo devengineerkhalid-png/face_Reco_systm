@@ -10,9 +10,10 @@ export const recognizeFace = async (
     return { recognized: false, name: '', confidence: 0, wearingMask: false, message: "No registered users in database." };
   }
 
-  const apiKey = process.env.API_KEY;
+  // Always fetch key at runtime to catch browser-selected keys
+  const apiKey = (window as any).process?.env?.API_KEY;
   if (!apiKey) {
-    throw new Error("Missing API Key. Please ensure Gemini API Key is configured.");
+    throw new Error("Missing API Key. Please click 'Configure' to set your Biometric Key.");
   }
 
   // Initialize right before use per guidelines
@@ -71,7 +72,7 @@ export const recognizeFace = async (
     return JSON.parse(resultText) as RecognitionResult;
   } catch (error: any) {
     console.error("AI Recognition Error:", error);
-    const msg = error?.message || "Internal Biometric Processing Error";
-    return { recognized: false, name: '', confidence: 0, wearingMask: false, message: msg };
+    // Throw descriptive errors to be caught by the UI
+    throw new Error(error?.message || "Internal Biometric Processing Error");
   }
 };
