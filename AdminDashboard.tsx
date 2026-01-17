@@ -25,8 +25,16 @@ const AdminDashboard: React.FC = () => {
         dbService.getUsers(),
         dbService.getLogs()
       ]);
-      setUsers(fetchedUsers || []);
-      setAttendance(fetchedLogs || []);
+      
+      // Check if fetchedUsers is an array before setting state to avoid type errors with { error: string }
+      if (Array.isArray(fetchedUsers)) {
+        setUsers(fetchedUsers);
+      }
+
+      // Check if fetchedLogs is an array before setting state to avoid type errors with { error: string }
+      if (Array.isArray(fetchedLogs)) {
+        setAttendance(fetchedLogs);
+      }
     } catch (e) {
       console.error("Dashboard Load Error:", e);
     } finally {
