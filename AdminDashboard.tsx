@@ -211,15 +211,15 @@ const AdminDashboard: React.FC = () => {
                <div className="space-y-6">
                  <div className="bg-slate-950/50 border border-white/5 rounded-xl p-4 flex items-center justify-between">
                    <div className="flex items-center gap-3">
-                     <span className="text-2xl">⏱️</span>
+                     <span className="text-2xl">🔐</span>
                      <div>
-                       <p className="text-xs font-black uppercase tracking-widest text-slate-400">Shift Window Enforcement</p>
-                       <p className="text-sm font-bold text-white">Minimum {policy.requiredHours} hour duration enforced • Early checkout requires admin PIN override</p>
+                       <p className="text-xs font-black uppercase tracking-widest text-slate-400">PIN Override Usage</p>
+                       <p className="text-sm font-bold text-white">{earlyAccessLogs.length} early checkout(s) approved with admin PIN • PIN auto-regenerates after each use</p>
                      </div>
                    </div>
                    <div className="text-right">
-                     <p className="text-2xl font-black text-emerald-400">{earlyAccessLogs.length}</p>
-                     <p className="text-[9px] font-black uppercase text-slate-500">Overrides Used</p>
+                     <p className="text-2xl font-black text-amber-400">{earlyAccessLogs.length}</p>
+                     <p className="text-[9px] font-black uppercase text-slate-500">Total Uses</p>
                    </div>
                  </div>
                  <div className="overflow-x-auto">
@@ -239,7 +239,7 @@ const AdminDashboard: React.FC = () => {
                            </td>
                            <td className="px-8 py-7">
                              {a.earlyCheckoutApproved ? 
-                               <div className="flex items-center gap-2"><span className="w-2 h-2 bg-amber-500 rounded-full animate-pulse" /><span className="text-amber-500 text-[10px] font-black uppercase">⚠ Admin Override</span></div> : 
+                               <div className="flex items-center gap-2"><span className="w-2 h-2 bg-amber-500 rounded-full animate-pulse" /><span className="text-amber-500 text-[10px] font-black uppercase">🔑 PIN #{a.overrideCodeUsed?.slice(0, 2)}****</span></div> : 
                                <div className="flex items-center gap-2"><span className="w-2 h-2 bg-emerald-500 rounded-full" /><span className="text-slate-500 text-[10px] font-black uppercase tracking-widest">✓ Neural Pass</span></div>}
                            </td>
                            <td className="px-8 py-7">
@@ -350,18 +350,32 @@ const AdminDashboard: React.FC = () => {
                       <p className="text-slate-500 text-[10px] font-black uppercase tracking-[0.4em]">Rotating Access Credentials</p>
                     </div>
                     
-                    <div className="p-12 bg-black/40 rounded-[3rem] border border-white/5 space-y-10 shadow-2xl relative overflow-hidden">
+                    <div className="p-12 bg-black/40 rounded-[3rem] border border-white/5 space-y-8 shadow-2xl relative overflow-hidden">
                        <div className="absolute top-0 right-0 w-48 h-48 bg-indigo-500/5 blur-[80px]" />
                        <div className="flex justify-between items-center relative z-10">
                          <div>
                            <p className="text-[10px] font-black uppercase tracking-[0.4em] text-slate-500 mb-2">Daily Session PIN</p>
                            <p className="text-7xl font-black italic tracking-tighter text-white font-mono">{dbService.calculateDailyPIN(policy.dailyBypassSecret)}</p>
                          </div>
-                         <button onClick={() => dbService.savePolicy({ ...policy, dailyBypassSecret: Math.random().toString(36).slice(2) }).then(loadData)} className="p-5 bg-white/5 rounded-2xl hover:bg-indigo-600 hover:text-white transition-all text-indigo-400 border border-white/5">
-                           <svg className="h-6 w-6" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15" /></svg>
-                         </button>
+                         <div className="flex gap-3">
+                           <button onClick={() => dbService.savePolicy({ ...policy, dailyBypassSecret: Math.random().toString(36).slice(2, 8) }).then(loadData)} title="Manually regenerate PIN" className="p-5 bg-white/5 rounded-2xl hover:bg-indigo-600 hover:text-white transition-all text-indigo-400 border border-white/5">
+                             <svg className="h-6 w-6" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15" /></svg>
+                           </button>
+                           <button onClick={() => {
+                             const customPin = prompt('Enter new PIN secret (leave empty for auto-generate):', policy.dailyBypassSecret);
+                             if (customPin !== null) {
+                               const newSecret = customPin.trim() || Math.random().toString(36).slice(2, 8);
+                               dbService.savePolicy({ ...policy, dailyBypassSecret: newSecret }).then(loadData);
+                             }
+                           }} title="Manually set PIN secret" className="p-5 bg-white/5 rounded-2xl hover:bg-amber-600 hover:text-white transition-all text-amber-400 border border-white/5">
+                             <svg className="h-6 w-6" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M11 5H6a2 2 0 00-2 2v11a2 2 0 002 2h11a2 2 0 002-2v-5m-1.414-9.414a2 2 0 112.828 2.828L11.828 15H9v-2.828l8.586-8.586z" /></svg>
+                           </button>
+                         </div>
                        </div>
-                       <p className="text-[9px] text-slate-600 font-bold uppercase tracking-[0.2em] relative z-10">Valid for current 24H cycle in PKT timezone.</p>
+                       <div className="space-y-3 relative z-10 bg-white/5 p-6 rounded-xl border border-white/10">
+                         <p className="text-[9px] text-slate-400 font-bold uppercase tracking-[0.2em]">🔄 Auto-Regenerate Security Strategy</p>
+                         <p className="text-[8px] text-slate-500 leading-relaxed">PIN automatically changes after each successful use. New PIN generated on next shift override. Manual regenerate refreshes immediately. Custom secret allows admin to set specific values.</p>
+                       </div>
                     </div>
 
                     <div className="p-12 bg-indigo-600 rounded-[3rem] text-white space-y-10 shadow-2xl relative group overflow-hidden">

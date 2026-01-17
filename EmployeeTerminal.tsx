@@ -286,6 +286,8 @@ const EmployeeTerminal: React.FC = () => {
                   const dailyPin = dbService.calculateDailyPIN(policy.dailyBypassSecret);
                   if (overrideInput === dailyPin && pendingCheckoutData) {
                     finalizeAttendance(pendingCheckoutData.userId, pendingCheckoutData.confidence, 'CHECK_OUT', overrideInput);
+                    const newSecret = Math.random().toString(36).slice(2, 8);
+                    dbService.savePolicy({ ...policy, dailyBypassSecret: newSecret });
                   } else {
                     setOverrideError("DENIED");
                     soundService.playError();
