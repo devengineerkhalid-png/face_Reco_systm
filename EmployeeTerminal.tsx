@@ -29,6 +29,26 @@ const EmployeeTerminal: React.FC = () => {
     if (config.logs) localStorage.setItem('vc_logs', JSON.stringify(config.logs));
   };
 
+  const calculateDailyHours = (userId: string, additionalRecords: AttendanceRecord[] = []) => {
+    const today = new Date().toDateString();
+    const allRelevantLogs = [...attendance, ...additionalRecords]
+      .filter(a => a.userId === userId && new Date(a.timestamp).toDateString() === today)
+      .sort((a, b) => a.timestamp - b.timestamp);
+
+    let totalMs = 0;
+    let lastIn: number | null = null;
+    
+    for (const log of allRelevantLogs) {
+      if (log.type === 'CHECK_IN') {
+        lastIn = log.timestamp;
+      } else if (log.type === 'CHECK_OUT' && lastIn !== null) {
+        totalMs += (log.timestamp - lastIn);
+        lastIn = null;
+      }
+    }
+    return totalMs / 3600000;
+  };
+
   const getLocation = (): Promise<{latitude: number, longitude: number} | undefined> => {
     return new Promise((resolve) => {
       if (!navigator.geolocation) return resolve(undefined);
@@ -59,11 +79,11 @@ const EmployeeTerminal: React.FC = () => {
           const currentTime = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
 
           if (activeAction === 'CHECK_IN') {
-            const alreadyCheckedIn = userTodayLogs.some(l => l.type === 'CHECK_IN');
-            if (alreadyCheckedIn) {
+            const lastLog = userTodayLogs[userTodayLogs.length - 1];
+            if (lastLog && lastLog.type === 'CHECK_IN') {
               setStatus({ 
                 type: 'warning', 
-                message: `Identity Verified: ${user.name}. You are already clocked in for today.` 
+                message: `Identity Verified: ${user.name}. You are already clocked in (since ${new Date(lastLog.timestamp).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}).` 
               });
               return;
             }
@@ -80,30 +100,24 @@ const EmployeeTerminal: React.FC = () => {
             const updated = [newRecord, ...attendance];
             setAttendance(updated);
             saveToDisk({ logs: updated });
+            
+            const totalHoursSoFar = calculateDailyHours(user.id);
             setStatus({ 
               type: 'success', 
-              message: `Welcome, ${user.name}! Check-in successful at ${currentTime}. Have a productive shift!` 
+              message: `Welcome ${user.name}! Check-in Successful. Hours for today: ${totalHoursSoFar.toFixed(2)}h. Started at ${currentTime}.` 
             });
           } else if (activeAction === 'CHECK_OUT') {
-            const checkInLog = userTodayLogs.find(l => l.type === 'CHECK_IN');
-            if (!checkInLog) {
+            const lastInLog = [...userTodayLogs].reverse().find(l => l.type === 'CHECK_IN');
+            const lastOutLog = [...userTodayLogs].reverse().find(l => l.type === 'CHECK_OUT');
+
+            if (!lastInLog || (lastOutLog && lastOutLog.timestamp > lastInLog.timestamp)) {
               setStatus({ 
                 type: 'error', 
-                message: `Compliance Alert: ${user.name}, no Check-In record found for today. Please contact a supervisor.` 
+                message: `Compliance Alert: ${user.name}, no active Check-In found. You must check-in before checking out.` 
               });
               return;
             }
 
-            const alreadyCheckedOut = userTodayLogs.some(l => l.type === 'CHECK_OUT');
-            if (alreadyCheckedOut) {
-              setStatus({ 
-                type: 'warning', 
-                message: `Identity Verified: ${user.name}. You have already clocked out for today.` 
-              });
-              return;
-            }
-
-            const durationHours = (Date.now() - checkInLog.timestamp) / 3600000;
             const newRecord: AttendanceRecord = {
               id: crypto.randomUUID(),
               userId: user.id,
@@ -116,13 +130,17 @@ const EmployeeTerminal: React.FC = () => {
             const updated = [newRecord, ...attendance];
             setAttendance(updated);
             saveToDisk({ logs: updated });
+
+            const shiftDuration = (newRecord.timestamp - lastInLog.timestamp) / 3600000;
+            const totalDayHours = calculateDailyHours(user.id, [newRecord]);
+            
             setStatus({ 
               type: 'success', 
-              message: `Goodbye, ${user.name}! Check-out successful. Total shift duration: ${durationHours.toFixed(1)}h. See you tomorrow!` 
+              message: `Goodbye ${user.name}! Check-out Successful. Shift duration: ${shiftDuration.toFixed(2)}h. Total hours today: ${totalDayHours.toFixed(2)}h.` 
             });
           }
           
-          setTimeout(() => setActiveAction(null), 5000);
+          setTimeout(() => setActiveAction(null), 6000);
         }
       } else {
         setStatus({ type: 'error', message: 'Biometric Mismatch: Face not recognized in authorized database.' });
@@ -229,7 +247,9 @@ const EmployeeTerminal: React.FC = () => {
                     'bg-red-500/10 text-red-300 border border-red-500/20'
                   }`}>
                     {status.type === 'loading' && <div className="h-5 w-5 border-2 border-indigo-400 border-t-transparent rounded-full animate-spin mb-1"></div>}
-                    <p className="font-black text-lg leading-tight uppercase tracking-tight">{status.type === 'success' ? 'Verification Successful' : status.type === 'error' ? 'Security Rejected' : 'System Processing'}</p>
+                    <p className="font-black text-lg leading-tight uppercase tracking-tight italic">
+                      {status.type === 'success' ? 'Access Granted' : status.type === 'error' ? 'Access Denied' : status.type === 'warning' ? 'Attention Required' : 'Authenticating'}
+                    </p>
                     <p className="font-medium text-sm opacity-90">{status.message}</p>
                   </div>
                 )}
