@@ -10,7 +10,6 @@ const MS_PER_HOUR = 60 * 60 * 1000;
 const EmployeeTerminal: React.FC = () => {
   const [users, setUsers] = useState<User[]>([]);
   const [attendance, setAttendance] = useState<AttendanceRecord[]>([]);
-  // Fix: Added missing admin2FASecret to match AppPolicy interface
   const [policy, setPolicy] = useState<AppPolicy>({ 
     enforceShiftDuration: true, 
     requiredHours: 8, 
@@ -20,7 +19,7 @@ const EmployeeTerminal: React.FC = () => {
   const [activeAction, setActiveAction] = useState<AttendanceType | 'REGISTER' | null>(null);
   const [dbState, setDbState] = useState<'CONNECTING' | 'CONNECTED' | 'ERROR_CONFIG'>('CONNECTING');
   const [aiLoaded, setAiLoaded] = useState(false);
-  const [cameraRetryKey, setCameraRetryKey] = useState(0); // Key used to force camera remount for retakes
+  const [cameraRetryKey, setCameraRetryKey] = useState(0); 
   
   const [regName, setRegName] = useState('');
   const [regEmployeeId, setRegEmployeeId] = useState('');
@@ -32,7 +31,7 @@ const EmployeeTerminal: React.FC = () => {
   const [showOverride, setShowOverride] = useState(false);
   const [overrideInput, setOverrideInput] = useState('');
   const [overrideError, setOverrideError] = useState<string | null>(null);
-  const [pendingCheckoutData, setPendingCheckoutData] = useState<{ userId: string, confidence: number } | null>(null);
+  const [pendingCheckoutData, setPendingCheckoutData] = useState<{ userId: string, userName: string, confidence: number } | null>(null);
 
   useEffect(() => {
     loadData();
@@ -70,19 +69,9 @@ const EmployeeTerminal: React.FC = () => {
     return new Date(timestamp).toDateString() === new Date().toDateString();
   };
 
-  const calculatePIN = (secret: string) => {
-    const dateStr = new Date().toDateString();
-    let hash = 0;
-    const combined = dateStr + secret;
-    for (let i = 0; i < combined.length; i++) {
-      hash = (hash << 5) - hash + combined.charCodeAt(i);
-      hash |= 0;
-    }
-    return Math.abs(hash % 10000).toString().padStart(4, '0');
-  };
-
   const handleAttendanceScan = async (data: {image: string, video?: string}) => {
-    if (!activeAction || activeAction === 'REGISTER') return;
+    // If override is showing, ignore background scans to prevent state corruption
+    if (!activeAction || activeAction === 'REGISTER' || showOverride) return;
     
     setStatus({ type: 'loading', message: 'Computing Biometric Vector...' });
     
@@ -118,9 +107,9 @@ const EmployeeTerminal: React.FC = () => {
               const remaining = (policy.requiredHours - elapsedHours).toFixed(1);
               setStatus({ 
                 type: 'error', 
-                message: `Shift too short. Remaining: ${remaining}h. Manager required.` 
+                message: `Shift too short. Remaining: ${remaining}h. PIN Required.` 
               });
-              setPendingCheckoutData({ userId: user.id, confidence: result.confidence });
+              setPendingCheckoutData({ userId: user.id, userName: user.name, confidence: result.confidence });
               setShowOverride(true);
               setOverrideInput('');
               setOverrideError(null);
@@ -132,7 +121,6 @@ const EmployeeTerminal: React.FC = () => {
         }
       } else {
         setStatus({ type: 'error', message: result.message || 'Identity Not Found' });
-        // Auto-retry camera for verification too
         setCameraRetryKey(prev => prev + 1);
       }
     } catch (err: any) {
@@ -171,7 +159,7 @@ const EmployeeTerminal: React.FC = () => {
     
     if (response === true) {
       setAttendance([newRecord, ...attendance]);
-      setStatus({ type: 'success', message: `Identity Confirmed: ${user.name}${overrideCode ? ' (Override)' : ''}` });
+      setStatus({ type: 'success', message: `Identity Confirmed: ${user.name}${overrideCode ? ' (Auth Early)' : ''}` });
       setPendingCheckoutData(null);
       setShowOverride(false);
       setOverrideInput('');
@@ -187,15 +175,15 @@ const EmployeeTerminal: React.FC = () => {
     try {
       const latestPolicy = await dbService.getPolicy();
       setPolicy(latestPolicy);
-      const dailyPin = calculatePIN(latestPolicy.dailyBypassSecret);
+      const dailyPin = dbService.calculateDailyPIN(latestPolicy.dailyBypassSecret);
       
       if (overrideInput === dailyPin && pendingCheckoutData) {
         finalizeAttendance(pendingCheckoutData.userId, pendingCheckoutData.confidence, 'CHECK_OUT', overrideInput);
       } else {
-        setOverrideError('Invalid Override Token');
+        setOverrideError('Invalid Override PIN');
       }
     } catch (err) {
-      setOverrideError('Connection failed. Try again.');
+      setOverrideError('Network failed. Try again.');
     }
   };
 
@@ -239,12 +227,10 @@ const EmployeeTerminal: React.FC = () => {
   const onRegisterCapture = async (data: {image: string, video?: string}) => {
     setStatus({ type: 'loading', message: 'Extracting Neural Features...' });
     try {
-      // Check for face + check if it matches existing users to prevent double registration
       const result = await recognizeFaceLocal(data.image, users);
       
       if (result.recognized) {
-        setStatus({ type: 'error', message: `Identity Conflict: This face is already enrolled as "${result.name}".` });
-        // Force retake automatically to clear the screen
+        setStatus({ type: 'error', message: `Identity Conflict: Already enrolled as "${result.name}".` });
         setTimeout(() => setCameraRetryKey(prev => prev + 1), 2000);
         return;
       }
@@ -254,12 +240,11 @@ const EmployeeTerminal: React.FC = () => {
         setTempDescriptor(result.descriptor);
         setStatus({ type: 'success', message: 'Neural Features Extracted' });
       } else {
-        // ENFORCEMENT: If no face found in area, trigger automatic retake
-        setStatus({ type: 'error', message: result.message || 'Biometric failure: No face detected. Starting automatic retake...' });
+        setStatus({ type: 'error', message: result.message || 'Face Not Found. Starting Retake...' });
         setTimeout(() => setCameraRetryKey(prev => prev + 1), 1500);
       }
     } catch (e) {
-      setStatus({ type: 'error', message: 'Local AI Error. Retrying...' });
+      setStatus({ type: 'error', message: 'AI Engine Error. Retrying...' });
       setTimeout(() => setCameraRetryKey(prev => prev + 1), 1500);
     }
   };
@@ -271,7 +256,7 @@ const EmployeeTerminal: React.FC = () => {
            <div className="w-16 h-16 border-4 border-indigo-500 border-t-transparent rounded-full animate-spin" />
            <div className="text-center space-y-2">
              <h2 className="text-2xl font-black tracking-tight">Initializing Local AI</h2>
-             <p className="text-slate-400 text-xs font-bold uppercase tracking-widest">Loading Neural Weights (Tiny-Face)</p>
+             <p className="text-slate-400 text-xs font-bold uppercase tracking-widest">Loading Neural Weights</p>
            </div>
         </div>
       </div>
@@ -283,25 +268,26 @@ const EmployeeTerminal: React.FC = () => {
       <div className="absolute top-0 left-1/2 -translate-x-1/2 w-[1000px] h-[600px] bg-indigo-500/10 blur-[120px] rounded-full pointer-events-none" />
 
       {showOverride && (
-        <div className="fixed inset-0 bg-black/80 backdrop-blur-md z-[100] flex items-center justify-center p-6">
+        <div className="fixed inset-0 bg-black/90 backdrop-blur-md z-[100] flex items-center justify-center p-6">
            <div className="bg-slate-900 border border-indigo-500/30 p-10 rounded-[3rem] w-full max-w-sm text-center space-y-8 shadow-3xl animate-in fade-in zoom-in-95">
               <div className="w-16 h-16 bg-red-600/20 rounded-2xl flex items-center justify-center mx-auto border border-red-500/30">
                 <svg className="h-8 w-8 text-red-500" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 15v2m-6 4h12a2 2 0 002-2v-6a2 2 0 00-2-2H6a2 2 0 00-2 2v6a2 2 0 002 2zm10-10V7a4 4 0 00-8 0v4h8z" /></svg>
               </div>
               <div className="space-y-2">
-                <h3 className="text-2xl font-black tracking-tight">Policy Override</h3>
-                <p className="text-slate-400 text-xs font-bold uppercase tracking-widest">Early check-out requires daily PIN</p>
+                <h3 className="text-2xl font-black tracking-tight">Override for {pendingCheckoutData?.userName}</h3>
+                <p className="text-slate-400 text-xs font-bold uppercase tracking-widest">Authorized Early Departure PIN</p>
               </div>
               
               <div className="space-y-4">
                 <input 
                   type="text" 
                   maxLength={4} 
+                  autoFocus
                   inputMode="numeric"
                   value={overrideInput} 
-                  onChange={e => { setOverrideInput(e.target.value); setOverrideError(null); }} 
+                  onChange={e => { setOverrideInput(e.target.value.replace(/\D/g,'')); setOverrideError(null); }} 
                   placeholder="0000" 
-                  className={`w-full bg-black border ${overrideError ? 'border-red-500' : 'border-indigo-500/20'} px-6 py-5 rounded-2xl font-black text-3xl text-center text-white outline-none focus:border-indigo-500 transition-colors`} 
+                  className={`w-full bg-black border ${overrideError ? 'border-red-500' : 'border-indigo-500/20'} px-6 py-5 rounded-2xl font-black text-4xl text-center text-white outline-none focus:border-indigo-500 transition-colors`} 
                 />
                 {overrideError && (
                   <p className="text-red-400 text-[10px] font-black uppercase tracking-widest animate-pulse">{overrideError}</p>
@@ -309,8 +295,8 @@ const EmployeeTerminal: React.FC = () => {
               </div>
 
               <div className="flex gap-4">
-                <button onClick={() => { setShowOverride(false); setStatus({ type: 'idle', message: '' }); }} className="flex-1 py-4 bg-slate-800 text-slate-400 rounded-xl font-black text-xs uppercase tracking-widest">Cancel</button>
-                <button onClick={handleOverrideSubmit} className="flex-1 py-4 bg-indigo-600 text-white rounded-xl font-black text-xs uppercase tracking-widest hover:bg-indigo-700 active:scale-95 transition-all">Verify PIN</button>
+                <button onClick={() => { setShowOverride(false); setPendingCheckoutData(null); setStatus({ type: 'idle', message: '' }); }} className="flex-1 py-4 bg-slate-800 text-slate-400 rounded-xl font-black text-xs uppercase tracking-widest">Cancel</button>
+                <button onClick={handleOverrideSubmit} className="flex-1 py-4 bg-indigo-600 text-white rounded-xl font-black text-xs uppercase tracking-widest hover:bg-indigo-700 active:scale-95 transition-all">Submit</button>
               </div>
            </div>
         </div>
@@ -322,7 +308,7 @@ const EmployeeTerminal: React.FC = () => {
             <svg className="h-10 w-10 text-white" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 11c0 3.517-1.009 6.799-2.753 9.571m-3.44-2.04l.054-.09A13.916 13.916 0 008 11a4 4 0 118 0c0 1.017-.07 2.019-.203 3" /></svg>
           </div>
           <h1 className="text-5xl font-black tracking-tighter">VisionCheck</h1>
-          <p className="text-slate-400 font-bold uppercase text-[10px] tracking-[0.4em]">Local Neural Architecture • {policy.enforceShiftDuration ? 'Strict Policy Active' : 'Flexible Check-out'}</p>
+          <p className="text-slate-400 font-bold uppercase text-[10px] tracking-[0.4em]">Edge Computing • {policy.enforceShiftDuration ? 'Duration Policy Active' : 'Flexible Access'}</p>
         </header>
 
         {!activeAction ? (
@@ -337,7 +323,7 @@ const EmployeeTerminal: React.FC = () => {
             </button>
             <button onClick={() => { setActiveAction('REGISTER'); setCameraRetryKey(k => k + 1); }} className="group p-8 bg-slate-800 rounded-[2.5rem] hover:scale-105 transition-all border border-slate-700 flex flex-col items-center gap-4">
               <svg className="h-12 w-12 text-slate-400 group-hover:text-white" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 4v16m8-8H4" /></svg>
-              <span className="font-black uppercase tracking-widest text-[11px]">Enroll User</span>
+              <span className="font-black uppercase tracking-widest text-[11px]">New Profile</span>
             </button>
           </div>
         ) : (
@@ -347,19 +333,17 @@ const EmployeeTerminal: React.FC = () => {
                  <div className="flex items-center gap-6">
                    <img src={capturedData.image} className="w-20 h-20 md:w-24 md:h-24 rounded-3xl object-cover ring-4 ring-indigo-500/30" />
                    <div>
-                     <h3 className="font-black text-xl md:text-2xl text-white">Biometric Profile</h3>
+                     <h3 className="font-black text-xl md:text-2xl text-white">Neural Map Ready</h3>
                      <p className="text-[10px] text-emerald-400 font-bold uppercase tracking-widest">Vector Data Extracted</p>
                    </div>
                  </div>
                  <div className="space-y-4">
-                   <input value={regName} onChange={e => setRegName(e.target.value)} placeholder="Full Name" className="w-full bg-slate-950 border border-slate-700 px-6 py-4 rounded-2xl font-bold text-white outline-none focus:border-indigo-500" />
-                   <input value={regEmployeeId} onChange={e => setRegEmployeeId(e.target.value)} placeholder="Employee ID" className="w-full bg-slate-950 border border-slate-700 px-6 py-4 rounded-2xl font-bold text-white outline-none focus:border-indigo-500" />
-                   <input value={regRole} onChange={e => setRegRole(e.target.value)} placeholder="Department" className="w-full bg-slate-950 border border-slate-700 px-6 py-4 rounded-2xl font-bold text-white outline-none focus:border-indigo-500" />
+                   <input value={regName} onChange={e => setRegName(e.target.value)} placeholder="Name" className="w-full bg-slate-950 border border-slate-700 px-6 py-4 rounded-2xl font-bold text-white outline-none focus:border-indigo-500" />
+                   <input value={regEmployeeId} onChange={e => setRegEmployeeId(e.target.value)} placeholder="ID" className="w-full bg-slate-950 border border-slate-700 px-6 py-4 rounded-2xl font-bold text-white outline-none focus:border-indigo-500" />
+                   <input value={regRole} onChange={e => setRegRole(e.target.value)} placeholder="Dept" className="w-full bg-slate-950 border border-slate-700 px-6 py-4 rounded-2xl font-bold text-white outline-none focus:border-indigo-500" />
                  </div>
-                 <button onClick={handleRegister} disabled={status.type === 'loading'} className="w-full py-5 bg-indigo-600 text-white rounded-2xl font-black text-lg hover:bg-indigo-700 disabled:opacity-50">
-                   {status.type === 'loading' ? 'Syncing...' : 'Complete Enrollment'}
-                 </button>
-                 <button onClick={() => { setCapturedData(null); setTempDescriptor(null); setCameraRetryKey(k => k + 1); setStatus({ type: 'idle', message: '' }); }} className="w-full text-[10px] text-slate-500 uppercase font-black tracking-widest hover:text-white transition-colors">Retake Biometrics</button>
+                 <button onClick={handleRegister} disabled={status.type === 'loading'} className="w-full py-5 bg-indigo-600 text-white rounded-2xl font-black text-lg hover:bg-indigo-700 disabled:opacity-50">Save Identity</button>
+                 <button onClick={() => { setCapturedData(null); setTempDescriptor(null); setCameraRetryKey(k => k + 1); setStatus({ type: 'idle', message: '' }); }} className="w-full text-[10px] text-slate-500 uppercase font-black tracking-widest hover:text-white transition-colors">Retake Scan</button>
               </div>
             ) : (
               <div className="bg-slate-800 p-8 rounded-[3rem] border border-slate-700 overflow-hidden relative shadow-3xl">
@@ -367,11 +351,14 @@ const EmployeeTerminal: React.FC = () => {
                   <h2 className="text-[11px] font-black uppercase tracking-[0.3em] text-indigo-400">{activeAction} Scanning</h2>
                   <button onClick={() => { setActiveAction(null); setStatus({ type: 'idle', message: '' }); }} className="text-slate-500 hover:text-white p-2"><svg className="h-6 w-6" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" /></svg></button>
                 </div>
-                <Camera 
-                  key={cameraRetryKey} 
-                  onCapture={activeAction === 'REGISTER' ? onRegisterCapture : handleAttendanceScan} 
-                  isRegistering={activeAction === 'REGISTER'} 
-                />
+                {/* Prevent background scanning when override is visible */}
+                {!showOverride && (
+                   <Camera 
+                    key={cameraRetryKey} 
+                    onCapture={activeAction === 'REGISTER' ? onRegisterCapture : handleAttendanceScan} 
+                    isRegistering={activeAction === 'REGISTER'} 
+                  />
+                )}
               </div>
             )}
             
@@ -391,8 +378,8 @@ const EmployeeTerminal: React.FC = () => {
       </div>
 
       <footer className="mt-16 text-slate-600 font-bold text-[10px] uppercase tracking-[0.5em] text-center opacity-50 flex flex-col gap-2">
-        <span>VisionCheck AI • High Privacy Mode</span>
-        <span className="text-[8px] text-slate-500 tracking-[0.2em]">Edge Biometrics • Private Encryption</span>
+        <span>VisionCheck AI • High Security Terminal</span>
+        <span className="text-[8px] text-slate-500 tracking-[0.2em]">PKT Standard Time Tracking</span>
       </footer>
     </div>
   );

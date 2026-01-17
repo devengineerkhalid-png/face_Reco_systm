@@ -75,9 +75,6 @@ const packUser = (user: User): any => {
   return rest;
 };
 
-/**
- * Unpacks attendance metadata stored in the userName column
- */
 const unpackLog = (log: any): AttendanceRecord => {
   if (log.userName && log.userName.includes(DESCRIPTOR_DELIMITER)) {
     const [userName, metaStr] = log.userName.split(DESCRIPTOR_DELIMITER);
@@ -91,9 +88,6 @@ const unpackLog = (log: any): AttendanceRecord => {
   return log as AttendanceRecord;
 };
 
-/**
- * Packs attendance metadata into the userName column
- */
 const packLog = (log: AttendanceRecord): any => {
   const { earlyCheckoutApproved, overrideCodeUsed, ...rest } = log;
   if (earlyCheckoutApproved || overrideCodeUsed) {
@@ -107,9 +101,21 @@ const packLog = (log: AttendanceRecord): any => {
 };
 
 export const dbService = {
+  // Shared logic to calculate Daily Override PIN strictly in PKT Time
+  calculateDailyPIN(secret: string): string {
+    // Force date string to Asia/Karachi to ensure Terminal and Admin match regardless of device local time
+    const dateStr = new Date().toLocaleDateString('en-GB', { timeZone: 'Asia/Karachi' });
+    let hash = 0;
+    const combined = dateStr + secret;
+    for (let i = 0; i < combined.length; i++) {
+      hash = (hash << 5) - hash + combined.charCodeAt(i);
+      hash |= 0;
+    }
+    return Math.abs(hash % 10000).toString().padStart(4, '0');
+  },
+
   async getPolicy(): Promise<AppPolicy> {
     const result = await request('users', 'GET', undefined, `?id=eq.${POLICY_RECORD_ID}`);
-    // Fix: Added missing admin2FASecret to satisfy AppPolicy interface
     const defaultPolicy: AppPolicy = { 
       enforceShiftDuration: true, 
       requiredHours: 8, 
