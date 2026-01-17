@@ -1,6 +1,7 @@
 
 // Replaces geminiService.ts
-import * as faceapi from 'https://esm.sh/@vladmandic/face-api';
+// Fix: Changed from namespace import to default import to resolve TS errors on 'any' type from esm.sh wildcard declaration
+import faceapi from 'https://esm.sh/@vladmandic/face-api';
 import { User, RecognitionResult } from "../types";
 
 let modelsLoaded = false;
@@ -10,6 +11,7 @@ const MODEL_URL = 'https://cdn.jsdelivr.net/npm/@vladmandic/face-api/model/';
 export const initModels = async () => {
   if (modelsLoaded) return;
   try {
+    // Fix: Property 'nets' is now accessible via 'any' typed default import
     await Promise.all([
       faceapi.nets.ssdMobilenetv1.loadFromUri(MODEL_URL),
       faceapi.nets.faceLandmark68Net.loadFromUri(MODEL_URL),
@@ -39,6 +41,7 @@ export const recognizeFaceLocal = async (
   await initModels();
 
   const img = await base64ToImage(currentPhoto);
+  // Fix: Property 'detectSingleFace' is now accessible
   const detection = await faceapi.detectSingleFace(img)
     .withFaceLandmarks()
     .withFaceDescriptor();
@@ -72,6 +75,7 @@ export const recognizeFaceLocal = async (
   for (const user of registeredUsers) {
     if (!user.descriptor) continue;
     
+    // Fix: Property 'euclideanDistance' is now accessible
     const distance = faceapi.euclideanDistance(currentDescriptor, new Float32Array(user.descriptor));
     if (distance < bestMatch.distance) {
       bestMatch = { name: user.name, distance, userId: user.id };
