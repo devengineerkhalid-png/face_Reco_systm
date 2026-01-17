@@ -54,25 +54,35 @@ const request = async (table: string, method: string = 'GET', body?: any, query:
 
 const unpackUser = (user: any): User => {
   if (user.photo && user.photo.includes(DESCRIPTOR_DELIMITER)) {
-    const [photo, descriptorStr] = user.photo.split(DESCRIPTOR_DELIMITER);
+    const [photo, metaStr] = user.photo.split(DESCRIPTOR_DELIMITER);
     try {
-      return { ...user, photo, descriptor: JSON.parse(descriptorStr) };
+      const meta = JSON.parse(metaStr);
+      // Merge metadata (descriptor, isApproved, etc.) into the user object
+      return { ...user, ...meta, photo };
     } catch (e) {
-      console.warn("Failed to unpack descriptor for user", user.id);
+      console.warn("Failed to unpack metadata for user", user.id);
     }
   }
-  return user as User;
+  // Default fallbacks for unapproved users or old records
+  return { 
+    isApproved: false, 
+    registrationStatus: 'PENDING',
+    ...user 
+  } as User;
 };
 
 const packUser = (user: User): any => {
-  const { descriptor, ...rest } = user;
-  if (descriptor) {
-    return {
-      ...rest,
-      photo: `${user.photo}${DESCRIPTOR_DELIMITER}${JSON.stringify(descriptor)}`
-    };
-  }
-  return rest;
+  const { descriptor, isApproved, registrationStatus, ...rest } = user;
+  const metadata = { 
+    descriptor, 
+    isApproved: isApproved ?? false, 
+    registrationStatus: registrationStatus ?? 'PENDING' 
+  };
+  
+  return {
+    ...rest,
+    photo: `${user.photo}${DESCRIPTOR_DELIMITER}${JSON.stringify(metadata)}`
+  };
 };
 
 const unpackLog = (log: any): AttendanceRecord => {
@@ -101,9 +111,7 @@ const packLog = (log: AttendanceRecord): any => {
 };
 
 export const dbService = {
-  // Shared logic to calculate Daily Override PIN strictly in PKT Time
   calculateDailyPIN(secret: string): string {
-    // Force date string to Asia/Karachi to ensure Terminal and Admin match regardless of device local time
     const dateStr = new Date().toLocaleDateString('en-GB', { timeZone: 'Asia/Karachi' });
     let hash = 0;
     const combined = dateStr + secret;
@@ -173,21 +181,30 @@ export const dbService = {
   },
 
   async updateUser(userId: string, updates: Partial<User>): Promise<true | string> {
-    let packedUpdates = { ...updates };
-    if (updates.photo || updates.descriptor) {
-      if (updates.descriptor) {
-        const photo = updates.photo || "";
-        packedUpdates = {
-          ...updates,
-          photo: `${photo}${DESCRIPTOR_DELIMITER}${JSON.stringify(updates.descriptor)}`
-        };
-        delete (packedUpdates as any).descriptor;
-      }
-    } else {
-      delete (packedUpdates as any).descriptor;
+    // 1. Fetch current user from DB to ensure we don't overwrite packed metadata
+    const currentResult = await request('users', 'GET', undefined, `?id=eq.${userId}`);
+    if (!Array.isArray(currentResult) || currentResult.length === 0) {
+      return "User not found";
     }
 
-    const result = await request('users', 'PATCH', packedUpdates, `?id=eq.${userId}`);
+    const existingUser = unpackUser(currentResult[0]);
+    
+    // 2. Merge updates into the full user object
+    const updatedUser: User = { ...existingUser, ...updates };
+    
+    // 3. Pack the object (this handles descriptor, isApproved, and registrationStatus)
+    const packed = packUser(updatedUser);
+
+    // 4. Define the subset of columns we actually want to update in Supabase
+    const dbPayload = {
+      name: packed.name,
+      employeeId: packed.employeeId,
+      role: packed.role,
+      photo: packed.photo,
+      registeredAt: packed.registeredAt
+    };
+
+    const result = await request('users', 'PATCH', dbPayload, `?id=eq.${userId}`);
     if (result && typeof result === 'object' && result.error) {
       return result.details?.message || result.error;
     }

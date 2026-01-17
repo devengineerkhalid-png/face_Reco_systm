@@ -66,7 +66,6 @@ const AdminDashboard: React.FC = () => {
     return users.filter(u => u.isApproved && u.id !== "__SYSTEM_POLICY__");
   }, [users]);
 
-  // Filter for only "Early Access" (Override usage)
   const earlyAccessLogs = useMemo(() => {
     return attendance.filter(a => a.earlyCheckoutApproved === true);
   }, [attendance]);
@@ -145,9 +144,12 @@ const AdminDashboard: React.FC = () => {
 
   const handleApproveUser = async (user: User) => {
     setIsProcessing(true);
-    const updates: Partial<User> = { isApproved: true, registrationStatus: 'APPROVED' };
-    if (await dbService.updateUser(user.id, updates) === true) {
-      setUsers(users.map(u => u.id === user.id ? { ...u, ...updates } : u));
+    const updates = { isApproved: true, registrationStatus: 'APPROVED' as const };
+    const response = await dbService.updateUser(user.id, updates);
+    if (response === true) {
+      setUsers(prev => prev.map(u => u.id === user.id ? { ...u, ...updates } : u));
+    } else {
+      alert(`Approval Failed: ${response}`);
     }
     setIsProcessing(false);
   };
@@ -310,8 +312,8 @@ const AdminDashboard: React.FC = () => {
                             </div>
                           </div>
                           <div className="flex gap-3">
-                            <button onClick={() => handleRejectUser(u.id)} className="px-6 py-3 bg-red-50 text-red-600 rounded-xl text-[10px] font-black uppercase tracking-widest">Reject</button>
-                            <button onClick={() => handleApproveUser(u)} className="px-6 py-3 bg-emerald-600 text-white rounded-xl text-[10px] font-black uppercase tracking-widest shadow-lg shadow-emerald-600/20">Approve Identity</button>
+                            <button disabled={isProcessing} onClick={() => handleRejectUser(u.id)} className="px-6 py-3 bg-red-50 text-red-600 rounded-xl text-[10px] font-black uppercase tracking-widest disabled:opacity-50">Reject</button>
+                            <button disabled={isProcessing} onClick={() => handleApproveUser(u)} className="px-6 py-3 bg-emerald-600 text-white rounded-xl text-[10px] font-black uppercase tracking-widest shadow-lg shadow-emerald-600/20 disabled:opacity-50">Approve Identity</button>
                           </div>
                        </div>
                      ))}
@@ -338,7 +340,7 @@ const AdminDashboard: React.FC = () => {
                          <p className="text-xs font-bold text-slate-400">{u.employeeId} • {u.role}</p>
                        </td>
                        <td className="px-8 py-6 text-right">
-                         <button onClick={() => handleDeleteUser(u.id)} className="text-red-500 font-black text-[10px] uppercase tracking-widest hover:bg-red-50 px-4 py-2 rounded-xl">Revoke</button>
+                         <button disabled={isProcessing} onClick={() => handleDeleteUser(u.id)} className="text-red-500 font-black text-[10px] uppercase tracking-widest hover:bg-red-50 px-4 py-2 rounded-xl disabled:opacity-50">Revoke</button>
                        </td>
                      </tr>
                    ))}
