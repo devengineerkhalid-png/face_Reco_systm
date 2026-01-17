@@ -89,11 +89,6 @@ const EmployeeTerminal: React.FC = () => {
       if (result.recognized) {
         const user = users.find(u => u.name === result.name);
         if (user) {
-          if (!user.isApproved) {
-            setStatus({ type: 'error', message: 'Profile restricted: Access Denied.' });
-            setTimeout(() => setCameraRetryKey(prev => prev + 1), 2000);
-            return;
-          }
           const todayRecords = attendance.filter(r => r.userId === user.id && isToday(r.timestamp));
           const alreadyCheckedIn = todayRecords.some(r => r.type === 'CHECK_IN');
           const alreadyCheckedOut = todayRecords.some(r => r.type === 'CHECK_OUT');
