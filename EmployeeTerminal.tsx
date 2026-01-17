@@ -106,15 +106,18 @@ const EmployeeTerminal: React.FC = () => {
           }
         }
       } else {
-        setStatus({ type: 'error', message: 'Identity not recognized.' });
+        setStatus({ type: 'error', message: result.message || 'Identity not recognized.' });
       }
-    } catch (err) {
-      setStatus({ type: 'error', message: 'System Rejection. Check Supabase Connectivity.' });
+    } catch (err: any) {
+      setStatus({ type: 'error', message: err.message || 'Verification Error. Check API/Network.' });
     }
   };
 
   const handleRegister = async () => {
-    if (!regName || !regEmployeeId || !capturedPhoto) return;
+    if (!regName || !regEmployeeId || !regRole || !capturedPhoto) {
+      setStatus({ type: 'warning', message: 'All fields are required.' });
+      return;
+    }
     setStatus({ type: 'loading', message: 'Syncing Profile...' });
     
     const newUser: User = {
@@ -132,12 +135,15 @@ const EmployeeTerminal: React.FC = () => {
         setUsers(prev => [...prev, newUser]);
         setActiveAction(null);
         setCapturedPhoto(null);
+        setRegName('');
+        setRegEmployeeId('');
+        setRegRole('');
         setStatus({ type: 'success', message: `Welcome, ${newUser.name}` });
       } else {
         setStatus({ type: 'error', message: typeof response === 'string' ? response : 'Registration failed.' });
       }
-    } catch (err) {
-      setStatus({ type: 'error', message: 'Network Failure. Verify Keys.' });
+    } catch (err: any) {
+      setStatus({ type: 'error', message: err.message || 'Network Failure. Verify Keys.' });
     }
   };
 
@@ -237,19 +243,20 @@ alter table attendance disable row level security;`}
         ) : (
           <div className="space-y-6">
             {activeAction === 'REGISTER' && capturedPhoto ? (
-              <div className="bg-slate-800 p-10 rounded-[3rem] border border-slate-700 space-y-8 shadow-3xl">
+              <div className="bg-slate-800 p-8 md:p-10 rounded-[3rem] border border-slate-700 space-y-6 md:space-y-8 shadow-3xl">
                  <div className="flex items-center gap-6">
-                   <img src={capturedPhoto} className="w-24 h-24 rounded-3xl object-cover ring-4 ring-indigo-500/30" />
+                   <img src={capturedPhoto} className="w-20 h-20 md:w-24 md:h-24 rounded-3xl object-cover ring-4 ring-indigo-500/30" />
                    <div>
-                     <h3 className="font-black text-2xl text-white">Enrollment Ready</h3>
-                     <p className="text-xs text-slate-400 font-bold uppercase tracking-widest">Biometric Captured</p>
+                     <h3 className="font-black text-xl md:text-2xl text-white">Enrollment Ready</h3>
+                     <p className="text-[10px] text-slate-400 font-bold uppercase tracking-widest">Biometric Captured</p>
                    </div>
                  </div>
                  <div className="space-y-4">
-                   <input value={regName} onChange={e => setRegName(e.target.value)} placeholder="Full Name" className="w-full bg-slate-950 border border-slate-700 px-6 py-5 rounded-2xl font-bold text-lg outline-none focus:border-indigo-500 transition-all" />
-                   <input value={regEmployeeId} onChange={e => setRegEmployeeId(e.target.value)} placeholder="Employee ID" className="w-full bg-slate-950 border border-slate-700 px-6 py-5 rounded-2xl font-bold text-lg outline-none focus:border-indigo-500 transition-all" />
+                   <input value={regName} onChange={e => setRegName(e.target.value)} placeholder="Full Name" className="w-full bg-slate-950 border border-slate-700 px-6 py-4 md:py-5 rounded-2xl font-bold text-base md:text-lg outline-none focus:border-indigo-500 transition-all text-white" />
+                   <input value={regEmployeeId} onChange={e => setRegEmployeeId(e.target.value)} placeholder="Employee ID" className="w-full bg-slate-950 border border-slate-700 px-6 py-4 md:py-5 rounded-2xl font-bold text-base md:text-lg outline-none focus:border-indigo-500 transition-all text-white" />
+                   <input value={regRole} onChange={e => setRegRole(e.target.value)} placeholder="Role / Designation" className="w-full bg-slate-950 border border-slate-700 px-6 py-4 md:py-5 rounded-2xl font-bold text-base md:text-lg outline-none focus:border-indigo-500 transition-all text-white" />
                  </div>
-                 <button onClick={handleRegister} disabled={status.type === 'loading'} className="w-full py-6 bg-indigo-600 text-white rounded-2xl font-black text-xl hover:bg-indigo-700 transition-all disabled:opacity-50 shadow-2xl">
+                 <button onClick={handleRegister} disabled={status.type === 'loading'} className="w-full py-5 md:py-6 bg-indigo-600 text-white rounded-2xl font-black text-lg md:text-xl hover:bg-indigo-700 transition-all disabled:opacity-50 shadow-2xl">
                    {status.type === 'loading' ? 'Saving Profile...' : 'Complete Enrollment'}
                  </button>
                  <button onClick={() => setCapturedPhoto(null)} className="w-full text-[10px] text-slate-500 uppercase font-black tracking-widest hover:text-white transition-colors">Retake Photo</button>
@@ -261,7 +268,7 @@ alter table attendance disable row level security;`}
                     <div className="w-2 h-2 rounded-full bg-red-500 animate-pulse" />
                     <h2 className="text-[11px] font-black uppercase tracking-[0.3em] text-indigo-400">{activeAction === 'REGISTER' ? '3D Scan' : 'Verification'}</h2>
                   </div>
-                  <button onClick={() => setActiveAction(null)} className="text-slate-500 hover:text-white transition-colors"><svg className="h-6 w-6" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" /></svg></button>
+                  <button onClick={() => { setActiveAction(null); setStatus({ type: 'idle', message: '' }); }} className="text-slate-500 hover:text-white transition-colors"><svg className="h-6 w-6" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" /></svg></button>
                 </div>
                 <Camera onCapture={activeAction === 'REGISTER' ? setCapturedPhoto : handleAttendanceScan} isRegistering={activeAction === 'REGISTER'} />
               </div>
