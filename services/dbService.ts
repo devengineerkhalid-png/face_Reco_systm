@@ -75,6 +75,37 @@ const packUser = (user: User): any => {
   return rest;
 };
 
+/**
+ * Unpacks attendance metadata stored in the userName column
+ */
+const unpackLog = (log: any): AttendanceRecord => {
+  if (log.userName && log.userName.includes(DESCRIPTOR_DELIMITER)) {
+    const [userName, metaStr] = log.userName.split(DESCRIPTOR_DELIMITER);
+    try {
+      const meta = JSON.parse(metaStr);
+      return { ...log, userName, ...meta };
+    } catch (e) {
+      return { ...log, userName };
+    }
+  }
+  return log as AttendanceRecord;
+};
+
+/**
+ * Packs attendance metadata into the userName column
+ */
+const packLog = (log: AttendanceRecord): any => {
+  const { earlyCheckoutApproved, overrideCodeUsed, ...rest } = log;
+  if (earlyCheckoutApproved || overrideCodeUsed) {
+    const meta = { earlyCheckoutApproved, overrideCodeUsed };
+    return {
+      ...rest,
+      userName: `${log.userName}${DESCRIPTOR_DELIMITER}${JSON.stringify(meta)}`
+    };
+  }
+  return rest;
+};
+
 export const dbService = {
   async getPolicy(): Promise<AppPolicy> {
     const result = await request('users', 'GET', undefined, `?id=eq.${POLICY_RECORD_ID}`);
@@ -103,7 +134,6 @@ export const dbService = {
       registeredAt: Date.now()
     };
     
-    // Explicit Upsert check
     const check = await request('users', 'GET', undefined, `?id=eq.${POLICY_RECORD_ID}`);
     const exists = Array.isArray(check) && check.length > 0;
     
@@ -163,11 +193,13 @@ export const dbService = {
   async getLogs(): Promise<AttendanceRecord[] | { error: string }> {
     const result = await request('attendance', 'GET', undefined, '?order=timestamp.desc&limit=200');
     if (result?.error) return result;
-    return Array.isArray(result) ? result : [];
+    const rawLogs = Array.isArray(result) ? result : [];
+    return rawLogs.map(unpackLog);
   },
 
   async saveLog(log: AttendanceRecord): Promise<true | string> {
-    const result = await request('attendance', 'POST', log);
+    const packed = packLog(log);
+    const result = await request('attendance', 'POST', packed);
     if (result && typeof result === 'object' && result.error) {
       return result.details?.message || result.error;
     }
