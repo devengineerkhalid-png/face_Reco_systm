@@ -176,7 +176,7 @@ const EmployeeTerminal: React.FC = () => {
           <div className="bg-indigo-600 w-16 h-16 rounded-2xl flex items-center justify-center mx-auto shadow-2xl shadow-indigo-500/20 mb-6">
             <svg className="h-8 w-8" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 11c0 3.517-1.009 6.799-2.753 9.571m-3.44-2.04l.054-.09A13.916 13.916 0 008 11a4 4 0 118 0c0 1.017-.07 2.019-.203 3" /></svg>
           </div>
-          <h1 className="text-4xl font-black tracking-tight">Biometric Terminal</h1>
+          <h1 className="text-4xl font-black tracking-tight text-white">Biometric Terminal</h1>
           <p className="text-slate-400 font-medium tracking-wide uppercase text-xs">VisionCheck AI Secure Portal</p>
         </header>
 
@@ -259,7 +259,7 @@ const EmployeeTerminal: React.FC = () => {
         )}
       </div>
       
-      <footer className="mt-12 text-slate-500 font-bold text-[10px] uppercase tracking-[0.3em]">
+      <footer className="mt-12 text-slate-600 font-bold text-[10px] uppercase tracking-[0.3em]">
         Secured by VisionCheck AI • Biometric Engine 2.5
       </footer>
     </div>
