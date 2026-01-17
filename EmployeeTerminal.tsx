@@ -266,23 +266,27 @@ const EmployeeTerminal: React.FC = () => {
         if (result.descriptor) {
           setCapturedData(data);
           setTempDescriptor(result.descriptor);
-          setRegistrationStep('THUMB');
-          setStatus({ type: 'success', message: 'Neural Vector Extracted.' });
-          soundService.playInstruction("Face verified. Now let's enroll your thumb pattern.");
+          setRegistrationStep('DETAILS');
+          setStatus({ type: 'success', message: 'Neural Vector Extracted. Please provide your details.' });
+          soundService.playInstruction("Face verified. Now please enter your full name, employee ID, and department.");
         }
       } catch (e) { setStatus({ type: 'error', message: 'Neural Engine Error.' }); }
     } else if (registrationStep === 'THUMB') {
       setCapturedThumb(data.image);
-      setRegistrationStep('DETAILS');
-      setStatus({ type: 'success', message: 'Thumb Pattern Captured. Please provide your details.' });
+      setStatus({ type: 'success', message: 'Thumb Pattern Captured. Finalizing enrollment...' });
       soundService.playEnrollment();
-      soundService.playInstruction("Now please enter your full name, employee ID, and department.");
     }
   };
 
   const handleRegister = async () => {
-    if (!regName.trim() || !regEmployeeId.trim() || !regRole.trim() || !capturedData || !capturedThumb) {
+    if (!regName.trim() || !regEmployeeId.trim() || !regRole.trim() || !capturedData) {
       setStatus({ type: 'warning', message: 'Details missing.' });
+      return;
+    }
+    if (!capturedThumb) {
+      setRegistrationStep('THUMB');
+      setStatus({ type: 'success', message: 'Details saved. Now please scan your thumb.' });
+      soundService.playInstruction("Now let's capture your thumbprint for biometric verification.");
       return;
     }
     setStatus({ type: 'loading', message: 'Finalizing Identity...' });
@@ -305,7 +309,10 @@ const EmployeeTerminal: React.FC = () => {
       setRegistrationStep('FACE');
       setCapturedData(null);
       setCapturedThumb(null);
-      setStatus({ type: 'success', message: 'Enrollment Staged.' });
+      setRegName('');
+      setRegEmployeeId('');
+      setRegRole('');
+      setStatus({ type: 'success', message: 'Enrollment Staged. Awaiting admin approval.' });
       soundService.playFinalized("Enrollment successful");
       setTimeout(() => setStatus({ type: 'idle', message: '' }), 3000);
     } else {
@@ -416,7 +423,7 @@ const EmployeeTerminal: React.FC = () => {
                    </div>
                  </div>
                  <div className="flex flex-col gap-2 pt-2">
-                   <button onClick={handleRegister} className="w-full py-4 bg-indigo-600 text-white rounded-xl font-black text-[9px] uppercase tracking-[0.3em] shadow-md active:scale-[0.98] transition-all hover:bg-indigo-500">Complete Enrollment</button>
+                   <button onClick={handleRegister} className="w-full py-4 bg-indigo-600 text-white rounded-xl font-black text-[9px] uppercase tracking-[0.3em] shadow-md active:scale-[0.98] transition-all hover:bg-indigo-500">{capturedThumb ? 'Complete Enrollment' : 'Next: Thumb Scan'}</button>
                    <button onClick={() => { setActiveAction(null); setRegistrationStep('FACE'); setCapturedData(null); setCapturedThumb(null); setRegName(''); setRegEmployeeId(''); setRegRole(''); setStatus({ type: 'idle', message: '' }); }} className="text-slate-600 text-[8px] font-black uppercase tracking-[0.4em] hover:text-white transition-all text-center">Cancel & Restart</button>
                  </div>
               </div>
