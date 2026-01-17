@@ -1,34 +1,60 @@
 
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import EmployeeTerminal from './EmployeeTerminal';
 import AdminDashboard from './AdminDashboard';
 import { AppView } from './types';
 
 const App: React.FC = () => {
-  // In a real separate deployment, you wouldn't need this state.
-  // Project A (Client) would just render <EmployeeTerminal />
-  // Project B (Admin) would just render <AdminDashboard />
-  const [currentApp, setCurrentApp] = useState<AppView>(AppView.TERMINAL);
+  const [view, setView] = useState<AppView>(AppView.TERMINAL);
+
+  useEffect(() => {
+    // Simple path-based router
+    const handleRoute = () => {
+      const path = window.location.pathname;
+      if (path === '/admin') {
+        setView(AppView.ADMIN_PORTAL);
+      } else {
+        setView(AppView.TERMINAL);
+      }
+    };
+
+    handleRoute();
+    window.addEventListener('popstate', handleRoute);
+    return () => window.removeEventListener('popstate', handleRoute);
+  }, []);
 
   return (
-    <div className="min-h-screen">
-      {/* Navigation for demonstration purposes within this single preview */}
-      <div className="fixed bottom-4 right-4 z-50 flex gap-2">
+    <div className="min-h-screen selection:bg-indigo-500/30">
+      {view === AppView.TERMINAL ? (
+        <EmployeeTerminal />
+      ) : (
+        <AdminDashboard />
+      )}
+      
+      {/* Discreet link to Admin for authorized staff - can be removed in full production */}
+      {view === AppView.TERMINAL && (
         <button 
-          onClick={() => setCurrentApp(AppView.TERMINAL)}
-          className={`px-4 py-2 rounded-full font-bold text-xs shadow-lg transition-all ${currentApp === AppView.TERMINAL ? 'bg-indigo-600 text-white' : 'bg-white text-slate-600'}`}
+          onClick={() => {
+            window.history.pushState({}, '', '/admin');
+            setView(AppView.ADMIN_PORTAL);
+          }}
+          className="fixed bottom-4 right-4 text-[9px] font-black uppercase tracking-widest text-slate-700 hover:text-slate-500 transition-colors"
         >
-          Terminal View
+          Admin Access
         </button>
+      )}
+      
+      {view === AppView.ADMIN_PORTAL && (
         <button 
-          onClick={() => setCurrentApp(AppView.ADMIN_PORTAL)}
-          className={`px-4 py-2 rounded-full font-bold text-xs shadow-lg transition-all ${currentApp === AppView.ADMIN_PORTAL ? 'bg-indigo-600 text-white' : 'bg-white text-slate-600'}`}
+          onClick={() => {
+            window.history.pushState({}, '', '/');
+            setView(AppView.TERMINAL);
+          }}
+          className="fixed bottom-4 right-4 px-4 py-2 bg-slate-900 text-white rounded-full text-[10px] font-black uppercase tracking-widest hover:scale-105 transition-all shadow-xl border border-white/10"
         >
-          Admin Portal
+          Return to Terminal
         </button>
-      </div>
-
-      {currentApp === AppView.TERMINAL ? <EmployeeTerminal /> : <AdminDashboard />}
+      )}
     </div>
   );
 };
