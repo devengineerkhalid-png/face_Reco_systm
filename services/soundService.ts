@@ -36,6 +36,18 @@ class SoundService {
     this.speak(text, 1.1);
   }
 
+  playThumbPrompt() {
+    this.speak("Please place your thumb in front of the back camera and align it with the scanner overlay.");
+  }
+
+  playThumbScanning() {
+    this.speak("Scanning thumb identity. Please hold steady.");
+  }
+
+  playThumbVerified() {
+    this.speak("Thumb identity verified. Thank you.");
+  }
+
   playSuccess() {
     this.speak("Verified. Thank you.");
   }

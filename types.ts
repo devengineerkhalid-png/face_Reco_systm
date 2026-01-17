@@ -1,10 +1,10 @@
-
 export interface User {
   id: string;
   employeeId: string;
   name: string;
   role: string;
   photo: string; // Base64 string
+  thumbPhoto?: string; // Base64 thumb enrollment
   descriptor?: number[]; // 128-float vector for local matching
   registeredAt: number;
   isApproved: boolean; // For admin approval workflow

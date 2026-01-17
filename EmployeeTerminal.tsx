@@ -5,6 +5,7 @@ import { recognizeFaceLocal, initModels } from './services/faceRecognitionServic
 import { dbService } from './services/dbService';
 import { biometricService } from './services/biometricService';
 import { soundService } from './services/soundService';
+import { GoogleGenAI } from "@google/genai";
 
 const MS_PER_HOUR = 60 * 60 * 1000;
 
@@ -26,8 +27,10 @@ const EmployeeTerminal: React.FC = () => {
   const [regEmployeeId, setRegEmployeeId] = useState('');
   const [regRole, setRegRole] = useState('');
   const [capturedData, setCapturedData] = useState<{image: string, video?: string} | null>(null);
+  const [capturedThumb, setCapturedThumb] = useState<string | null>(null);
+  const [registrationStep, setRegistrationStep] = useState<'FACE' | 'THUMB' | 'DETAILS'>('FACE');
+  
   const [tempDescriptor, setTempDescriptor] = useState<number[] | null>(null);
-  const [tempBiometric, setTempBiometric] = useState<{ credentialId: string; publicKey: string } | null>(null);
 
   const [status, setStatus] = useState<{ type: 'idle' | 'loading' | 'success' | 'error' | 'warning', message: string }>({ type: 'idle', message: '' });
   const [showOverride, setShowOverride] = useState(false);
@@ -35,10 +38,8 @@ const EmployeeTerminal: React.FC = () => {
   const [overrideError, setOverrideError] = useState<string | null>(null);
   const [pendingCheckoutData, setPendingCheckoutData] = useState<{ userId: string, userName: string, confidence: number } | null>(null);
 
-  // Status-driven human voice triggers (Fallback for generic statuses)
+  // Status-driven human voice triggers
   useEffect(() => {
-    // Only play generic sounds if we haven't already triggered a specific one
-    // Note: Most specific sounds are triggered manually in the logic below
     if (status.type === 'error' && !status.message.includes('Shift Not Completed') && !status.message.includes('Face already registered')) {
       soundService.playError();
     } else if (status.type === 'warning' && !status.message.includes('Already Checked in')) {
@@ -83,24 +84,79 @@ const EmployeeTerminal: React.FC = () => {
     return new Date(timestamp).toDateString() === new Date().toDateString();
   };
 
-  const handleBiometricAuth = async () => {
-    if (!activeAction || activeAction === 'REGISTER') return;
-    setStatus({ type: 'loading', message: 'Authenticating Biometrics...' });
-    const credentialId = await biometricService.authenticate();
-    if (credentialId) {
-      const user = users.find(u => u.biometricCredentialId === credentialId);
-      if (user) {
-        if (!user.isApproved) {
-          setStatus({ type: 'error', message: 'Profile restricted: Awaiting Approval.' });
-          return;
+  // AI-Based Thumb Verification using Gemini
+  const verifyThumbWithAI = async (currentThumb: string, usersWithThumbs: User[]): Promise<User | null> => {
+    if (!usersWithThumbs.length) return null;
+    
+    try {
+      const ai = new GoogleGenAI({ apiKey: process.env.API_KEY });
+      const currentThumbPart = {
+        inlineData: {
+          mimeType: 'image/jpeg',
+          data: currentThumb.split(',')[1],
+        },
+      };
+
+      // We'll perform a multimodal check. For brevity, we'll ask Gemini to identify which user's thumb this matches
+      // in a real app, we'd do a 1:N or 1:1 check.
+      const prompt = `Identify if this thumb pattern matches any of the enrolled personnel identities. Returns JSON: { "matchFound": boolean, "matchedUserId": string, "confidence": number }. Personnel records are provided as indexed images. If no clear match, matchFound is false.`;
+      
+      const contents = { 
+        parts: [
+          currentThumbPart, 
+          { text: prompt }
+        ] 
+      };
+
+      // Adding the enrollment photos as reference parts
+      usersWithThumbs.slice(0, 10).forEach((u, i) => {
+        if (u.thumbPhoto) {
+          contents.parts.push({ text: `Index ${i}: User ID ${u.id}` });
+          contents.parts.push({
+            inlineData: {
+              mimeType: 'image/jpeg',
+              data: u.thumbPhoto.split(',')[1],
+            }
+          });
         }
-        const type = activeAction === 'BIO_SCAN' ? 'CHECK_IN' : (activeAction as AttendanceType);
-        finalizeAttendance(user.id, 1.0, type);
-      } else {
-        setStatus({ type: 'error', message: 'Unknown biometric signature.' });
+      });
+
+      const response = await ai.models.generateContent({
+        model: 'gemini-3-flash-preview',
+        contents,
+        config: { 
+          responseMimeType: "application/json",
+          thinkingConfig: { thinkingBudget: 0 }
+        }
+      });
+
+      const result = JSON.parse(response.text);
+      if (result.matchFound && result.confidence > 0.8) {
+        return usersWithThumbs.find(u => u.id === result.matchedUserId) || null;
       }
+    } catch (e) {
+      console.error("AI Thumb Recognition Error:", e);
+    }
+    return null;
+  };
+
+  const handleThumbVerification = async (data: {image: string}) => {
+    setStatus({ type: 'loading', message: 'Analyzing Thumb Bio-Matrix...' });
+    
+    const usersWithThumbs = users.filter(u => !!u.thumbPhoto);
+    const matchedUser = await verifyThumbWithAI(data.image, usersWithThumbs);
+    
+    if (matchedUser) {
+      if (!matchedUser.isApproved) {
+        setStatus({ type: 'error', message: 'Profile restricted: Access Denied.' });
+        return;
+      }
+      soundService.playThumbVerified();
+      // For Bio-Scan we default to Check-In if no active session
+      finalizeAttendance(matchedUser.id, 1.0, 'CHECK_IN');
     } else {
-      setStatus({ type: 'idle', message: '' });
+      setStatus({ type: 'error', message: 'Thumb pattern not recognized.' });
+      setTimeout(() => setCameraRetryKey(k => k + 1), 2000);
     }
   };
 
@@ -146,7 +202,6 @@ const EmployeeTerminal: React.FC = () => {
             }
           }
           
-          // Identity verified sound
           soundService.playSuccess();
           finalizeAttendance(user.id, result.confidence, activeAction as AttendanceType);
         }
@@ -186,10 +241,7 @@ const EmployeeTerminal: React.FC = () => {
     if (response === true) {
       setAttendance([newRecord, ...attendance]);
       setStatus({ type: 'success', message: `${type === 'CHECK_IN' ? 'SHIFT STARTED' : 'SHIFT ENDED'}: ${user.name}` });
-      
-      // Finalized "Thank you" sound
       soundService.playFinalized(user.name);
-      
       setPendingCheckoutData(null);
       setShowOverride(false);
       setTimeout(() => {
@@ -202,29 +254,33 @@ const EmployeeTerminal: React.FC = () => {
   };
 
   const onRegisterCapture = async (data: {image: string, video?: string}) => {
-    setStatus({ type: 'loading', message: 'Scanning Bio-Matrix...' });
-    try {
-      const result = await recognizeFaceLocal(data.image, users);
-      if (result.recognized) {
-        setStatus({ type: 'error', message: 'Face already registered' });
-        soundService.playAlreadyRegistered();
-        setTimeout(() => setCameraRetryKey(prev => prev + 1), 2000);
-        return;
-      }
-      if (result.descriptor) {
-        setCapturedData(data);
-        setTempDescriptor(result.descriptor);
-        setStatus({ type: 'success', message: 'Neural Vector Extracted.' });
-        soundService.playEnrollment();
-      } else {
-        setStatus({ type: 'error', message: 'Move closer to optic sensor.' });
-        setTimeout(() => setCameraRetryKey(prev => prev + 1), 1500);
-      }
-    } catch (e) { setStatus({ type: 'error', message: 'Neural Engine Error.' }); }
+    if (registrationStep === 'FACE') {
+      setStatus({ type: 'loading', message: 'Scanning Face Bio-Matrix...' });
+      try {
+        const result = await recognizeFaceLocal(data.image, users);
+        if (result.recognized) {
+          setStatus({ type: 'error', message: 'Face already registered' });
+          soundService.playAlreadyRegistered();
+          return;
+        }
+        if (result.descriptor) {
+          setCapturedData(data);
+          setTempDescriptor(result.descriptor);
+          setRegistrationStep('THUMB');
+          setStatus({ type: 'success', message: 'Neural Vector Extracted.' });
+          soundService.playInstruction("Face verified. Now let's enroll your thumb pattern.");
+        }
+      } catch (e) { setStatus({ type: 'error', message: 'Neural Engine Error.' }); }
+    } else if (registrationStep === 'THUMB') {
+      setCapturedThumb(data.image);
+      setRegistrationStep('DETAILS');
+      setStatus({ type: 'success', message: 'Thumb Pattern Captured.' });
+      soundService.playEnrollment();
+    }
   };
 
   const handleRegister = async () => {
-    if (!regName.trim() || !regEmployeeId.trim() || !regRole.trim() || !capturedData || !tempDescriptor) {
+    if (!regName.trim() || !regEmployeeId.trim() || !regRole.trim() || !capturedData || !capturedThumb) {
       setStatus({ type: 'warning', message: 'Details missing.' });
       return;
     }
@@ -235,18 +291,19 @@ const EmployeeTerminal: React.FC = () => {
       name: regName,
       role: regRole,
       photo: capturedData.image,
+      thumbPhoto: capturedThumb,
       descriptor: tempDescriptor,
       registeredAt: Date.now(),
       isApproved: false,
-      registrationStatus: 'PENDING',
-      biometricCredentialId: tempBiometric?.credentialId,
-      biometricPublicKey: tempBiometric?.publicKey
+      registrationStatus: 'PENDING'
     };
     const response = await dbService.saveUser(newUser);
     if (response === true) {
       setUsers(prev => [...prev, newUser]);
       setActiveAction(null);
+      setRegistrationStep('FACE');
       setCapturedData(null);
+      setCapturedThumb(null);
       setStatus({ type: 'success', message: 'Enrollment Staged.' });
       soundService.playFinalized("Enrollment successful");
       setTimeout(() => setStatus({ type: 'idle', message: '' }), 3000);
@@ -329,12 +386,12 @@ const EmployeeTerminal: React.FC = () => {
             </div>
 
             <div className="grid grid-cols-2 gap-3 w-full">
-              <button onClick={() => { setActiveAction('BIO_SCAN'); handleBiometricAuth(); }} className="glass py-3 px-4 rounded-2xl flex items-center justify-center gap-3 group transition-all hover:bg-emerald-500/10 border border-white/5">
+              <button onClick={() => setActiveAction('BIO_SCAN')} className="glass py-3 px-4 rounded-2xl flex items-center justify-center gap-3 group transition-all hover:bg-emerald-500/10 border border-white/5">
                 <div className="w-8 h-8 bg-black/40 rounded-xl flex items-center justify-center border border-emerald-500/20 group-hover:bg-emerald-500 transition-all text-emerald-500 group-hover:text-white"><svg className="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2.5}><path strokeLinecap="round" strokeLinejoin="round" d="M12 11c0 3.517-1.009 6.799-2.753 9.571m-3.44-2.04l.054-.09A13.916 13.916 0 008 11a4 4 0 118 0c0 1.017-.07 2.019-.203 3" /></svg></div>
-                <span className="font-black uppercase tracking-[0.1em] text-[9px] text-slate-400 group-hover:text-white">Bio-Auth</span>
+                <span className="font-black uppercase tracking-[0.1em] text-[9px] text-slate-400 group-hover:text-white">Thumb-Auth</span>
               </button>
               
-              <button onClick={() => { setActiveAction('REGISTER'); setCameraRetryKey(k => k + 1); }} className="glass py-3 px-4 rounded-2xl flex items-center justify-center gap-3 group transition-all hover:bg-white/5 border border-white/5">
+              <button onClick={() => { setActiveAction('REGISTER'); setRegistrationStep('FACE'); }} className="glass py-3 px-4 rounded-2xl flex items-center justify-center gap-3 group transition-all hover:bg-white/5 border border-white/5">
                 <div className="w-8 h-8 bg-white/[0.02] rounded-xl flex items-center justify-center border border-white/10 group-hover:bg-white transition-all text-slate-500 group-hover:text-black"><svg className="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={3}><path strokeLinecap="round" strokeLinejoin="round" d="M12 4v16m8-8H4" /></svg></div>
                 <span className="font-black uppercase tracking-[0.1em] text-[9px] text-slate-400 group-hover:text-white">Enroll</span>
               </button>
@@ -342,12 +399,13 @@ const EmployeeTerminal: React.FC = () => {
           </div>
         ) : (
           <div className="w-full flex flex-col items-center space-y-6 animate-in fade-in zoom-in-95 duration-700">
-            {activeAction === 'REGISTER' && capturedData ? (
+            {activeAction === 'REGISTER' && registrationStep === 'DETAILS' ? (
               <div className="w-full glass p-6 rounded-3xl space-y-6 shadow-2xl relative overflow-hidden border border-white/10 max-w-[340px]">
                  <div className="absolute top-0 left-0 w-full h-1 bg-gradient-to-r from-indigo-500 via-cyan-400 to-emerald-500" />
                  <div className="flex items-center gap-4">
-                    <img src={capturedData.image} className="w-16 h-16 rounded-2xl object-cover ring-2 ring-indigo-500/10" />
-                    <h3 className="font-black text-lg italic tracking-tight text-white leading-tight">Neural Image<br/>Staged</h3>
+                    <img src={capturedData?.image} className="w-16 h-16 rounded-2xl object-cover ring-2 ring-indigo-500/10" />
+                    <img src={capturedThumb!} className="w-16 h-16 rounded-2xl object-cover ring-2 ring-emerald-500/10" />
+                    <h3 className="font-black text-lg italic tracking-tight text-white leading-tight">Neural Identity<br/>Staged</h3>
                  </div>
                  <div className="space-y-3">
                    <input value={regName} onChange={e => setRegName(e.target.value)} placeholder="Full Name" className="w-full bg-black/40 border border-white/10 px-4 py-3 rounded-xl font-bold text-xs text-white outline-none focus:border-indigo-500/50" />
@@ -358,15 +416,17 @@ const EmployeeTerminal: React.FC = () => {
                  </div>
                  <div className="flex flex-col gap-2 pt-2">
                    <button onClick={handleRegister} className="w-full py-4 bg-indigo-600 text-white rounded-xl font-black text-[9px] uppercase tracking-[0.3em] shadow-md active:scale-[0.98] transition-all">Submit</button>
-                   <button onClick={() => { setCapturedData(null); setActiveAction(null); setStatus({ type: 'idle', message: '' }); }} className="text-slate-600 text-[8px] font-black uppercase tracking-[0.4em] hover:text-white transition-all text-center">Discard</button>
+                   <button onClick={() => { setActiveAction(null); setRegistrationStep('FACE'); setStatus({ type: 'idle', message: '' }); }} className="text-slate-600 text-[8px] font-black uppercase tracking-[0.4em] hover:text-white transition-all text-center">Discard</button>
                  </div>
               </div>
             ) : (
               <div className="w-full flex flex-col items-center">
                 <div className="w-full flex justify-between items-center mb-4 px-2">
                   <div className="flex items-center gap-2">
-                    <div className={`w-1.5 h-1.5 rounded-full animate-pulse ${activeAction === 'CHECK_IN' ? 'bg-indigo-400' : 'bg-rose-400'}`} />
-                    <h2 className={`text-[9px] font-black uppercase tracking-[0.4em] ${activeAction === 'CHECK_IN' ? 'text-indigo-400' : 'text-rose-400'}`}>{activeAction} ACTIVE</h2>
+                    <div className={`w-1.5 h-1.5 rounded-full animate-pulse ${activeAction === 'BIO_SCAN' ? 'bg-emerald-400' : (activeAction === 'CHECK_IN' ? 'bg-indigo-400' : 'bg-rose-400')}`} />
+                    <h2 className={`text-[9px] font-black uppercase tracking-[0.4em] ${activeAction === 'BIO_SCAN' ? 'text-emerald-400' : (activeAction === 'CHECK_IN' ? 'text-indigo-400' : 'text-rose-400')}`}>
+                      {activeAction === 'REGISTER' ? `ENROLLING ${registrationStep}` : `${activeAction} MODE`}
+                    </h2>
                   </div>
                   <button onClick={() => { setActiveAction(null); setStatus({ type: 'idle', message: '' }); }} className="text-slate-500 hover:text-white transition-all bg-white/[0.05] p-1.5 rounded-xl">
                     <svg className="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={3}><path strokeLinecap="round" strokeLinejoin="round" d="M6 18L18 6M6 6l12 12" /></svg>
@@ -375,10 +435,11 @@ const EmployeeTerminal: React.FC = () => {
                 <div className="w-full flex justify-center">
                   <Camera 
                     key={cameraRetryKey} 
-                    onCapture={activeAction === 'REGISTER' ? onRegisterCapture : handleAttendanceScan} 
-                    isRegistering={activeAction === 'REGISTER'} 
+                    onCapture={activeAction === 'REGISTER' ? onRegisterCapture : (activeAction === 'BIO_SCAN' ? handleThumbVerification : handleAttendanceScan)} 
+                    isRegistering={activeAction === 'REGISTER' && registrationStep !== 'DETAILS'} 
                     compact={true}
                     status={status}
+                    mode={(activeAction === 'BIO_SCAN' || registrationStep === 'THUMB') ? 'THUMB' : 'FACE'}
                   />
                 </div>
               </div>

@@ -12,10 +12,12 @@ interface CameraProps {
   isRegistering?: boolean;
   compact?: boolean;
   status?: { type: 'idle' | 'loading' | 'success' | 'error' | 'warning', message: string };
+  mode?: 'FACE' | 'THUMB';
 }
 
 type LivenessStep = 
-  | 'START' | 'CENTER' | 'HEAD_LEFT' | 'HEAD_RIGHT' | 'GESTURE_1' | 'CAPTURING' | 'COMPLETE';
+  | 'START' | 'CENTER' | 'HEAD_LEFT' | 'HEAD_RIGHT' | 'GESTURE_1' | 'CAPTURING' | 'COMPLETE'
+  | 'THUMB_ALIGN' | 'THUMB_SCANNING';
 
 const RANDOM_GESTURES = [
   { id: 'SMILE', label: 'Smile Widely', duration: 2000 },
@@ -24,7 +26,14 @@ const RANDOM_GESTURES = [
   { id: 'BROW', label: 'Raise Eyebrows', duration: 2000 }
 ];
 
-const Camera: React.FC<CameraProps> = ({ onCapture, label = "Verify Identity", isRegistering = false, compact = false, status }) => {
+const Camera: React.FC<CameraProps> = ({ 
+  onCapture, 
+  label = "Verify Identity", 
+  isRegistering = false, 
+  compact = false, 
+  status,
+  mode = 'FACE'
+}) => {
   const videoRef = useRef<HTMLVideoElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const mediaRecorderRef = useRef<MediaRecorder | null>(null);
@@ -32,7 +41,9 @@ const Camera: React.FC<CameraProps> = ({ onCapture, label = "Verify Identity", i
   
   const [isActive, setIsActive] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [step, setStep] = useState<LivenessStep>(isRegistering ? 'START' : 'CENTER');
+  const [step, setStep] = useState<LivenessStep>(
+    mode === 'THUMB' ? 'THUMB_ALIGN' : (isRegistering ? 'START' : 'CENTER')
+  );
   const [progress, setProgress] = useState(0);
   
   const sessionGestures = useMemo(() => {
@@ -43,13 +54,19 @@ const Camera: React.FC<CameraProps> = ({ onCapture, label = "Verify Identity", i
   useEffect(() => {
     startCamera();
     return () => stopCamera();
-  }, []);
+  }, [mode]);
 
-  // Play sound instruction on step change
+  // Voice instructions
   useEffect(() => {
     if (!isActive) return;
     
-    if (isRegistering) {
+    if (mode === 'THUMB') {
+      if (step === 'THUMB_ALIGN') {
+        soundService.playThumbPrompt();
+      } else if (step === 'THUMB_SCANNING') {
+        soundService.playThumbScanning();
+      }
+    } else if (isRegistering) {
       switch (step) {
         case 'CENTER':
           soundService.playInstruction("Align your face to the center.");
@@ -72,47 +89,72 @@ const Camera: React.FC<CameraProps> = ({ onCapture, label = "Verify Identity", i
         soundService.playInstruction("Align your face for verification.");
       }
     }
-  }, [step, isRegistering, isActive, sessionGestures]);
+  }, [step, isRegistering, isActive, sessionGestures, mode]);
 
+  // Liveness Logic
   useEffect(() => {
-    if (isRegistering && isActive && step !== 'COMPLETE' && step !== 'CAPTURING') {
-      const registrationSteps: LivenessStep[] = ['START', 'CENTER', 'HEAD_LEFT', 'HEAD_RIGHT', 'GESTURE_1'];
-      const currentIndex = registrationSteps.indexOf(step);
-      
-      const next = () => {
-        if (currentIndex !== -1 && currentIndex < registrationSteps.length - 1) {
-          setStep(registrationSteps[currentIndex + 1]);
-        } else if (step === 'GESTURE_1') {
-          setStep('CAPTURING');
-          setTimeout(() => handleCapture(), 1200);
-        }
-        setProgress(0);
-      };
-
-      const timer = setInterval(() => {
-        setProgress((prev) => {
-          if (prev >= 100) {
-            next();
-            return 0;
+    if (isActive && step !== 'COMPLETE' && step !== 'CAPTURING') {
+      if (mode === 'FACE' && isRegistering) {
+        const registrationSteps: LivenessStep[] = ['START', 'CENTER', 'HEAD_LEFT', 'HEAD_RIGHT', 'GESTURE_1'];
+        const currentIndex = registrationSteps.indexOf(step);
+        
+        const next = () => {
+          if (currentIndex !== -1 && currentIndex < registrationSteps.length - 1) {
+            setStep(registrationSteps[currentIndex + 1]);
+          } else if (step === 'GESTURE_1') {
+            setStep('CAPTURING');
+            setTimeout(() => handleCapture(), 1200);
           }
-          const increment = step === 'START' ? 25 : 8;
-          return prev + increment;
-        });
-      }, 100);
+          setProgress(0);
+        };
 
-      return () => clearInterval(timer);
+        const timer = setInterval(() => {
+          setProgress((prev) => {
+            if (prev >= 100) {
+              next();
+              return 0;
+            }
+            const increment = step === 'START' ? 25 : 8;
+            return prev + increment;
+          });
+        }, 100);
+
+        return () => clearInterval(timer);
+      } else if (mode === 'THUMB') {
+        const thumbSteps: LivenessStep[] = ['THUMB_ALIGN', 'THUMB_SCANNING'];
+        const currentIdx = thumbSteps.indexOf(step);
+        
+        if (currentIdx !== -1) {
+          const timer = setInterval(() => {
+            setProgress(prev => {
+              if (prev >= 100) {
+                if (step === 'THUMB_ALIGN') setStep('THUMB_SCANNING');
+                else if (step === 'THUMB_SCANNING') {
+                  setStep('CAPTURING');
+                  setTimeout(() => handleCapture(), 500);
+                }
+                return 0;
+              }
+              return prev + (step === 'THUMB_ALIGN' ? 4 : 10);
+            });
+          }, 100);
+          return () => clearInterval(timer);
+        }
+      }
     }
-  }, [step, isRegistering, isActive]);
+  }, [step, isRegistering, isActive, mode]);
 
   const startCamera = async () => {
     try {
-      const stream = await navigator.mediaDevices.getUserMedia({ 
-        video: { 
-          facingMode: 'user', 
+      const constraints = {
+        video: {
+          facingMode: mode === 'THUMB' ? 'environment' : 'user',
           width: { ideal: 1080 },
-          height: { ideal: 1080 } 
-        } 
-      });
+          height: { ideal: 1080 }
+        }
+      };
+      
+      const stream = await navigator.mediaDevices.getUserMedia(constraints);
       if (videoRef.current) {
         videoRef.current.srcObject = stream;
         setIsActive(true);
@@ -160,8 +202,12 @@ const Camera: React.FC<CameraProps> = ({ onCapture, label = "Verify Identity", i
       
       const ctx = canvas.getContext('2d');
       if (ctx) {
-        ctx.translate(canvas.width, 0);
-        ctx.scale(-1, 1);
+        // Face mode is mirrored, Thumb mode (back camera) is not
+        if (mode === 'FACE') {
+          ctx.translate(canvas.width, 0);
+          ctx.scale(-1, 1);
+        }
+        
         ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
         const imageBase64 = canvas.toDataURL('image/jpeg', 0.95);
 
@@ -186,6 +232,8 @@ const Camera: React.FC<CameraProps> = ({ onCapture, label = "Verify Identity", i
       case 'HEAD_LEFT': return "Rotate Slowly Left";
       case 'HEAD_RIGHT': return "Rotate Slowly Right";
       case 'GESTURE_1': return `Perform: ${sessionGestures[0].label}`;
+      case 'THUMB_ALIGN': return "Align Thumb with Scanner";
+      case 'THUMB_SCANNING': return "Scanning Thumb Pattern";
       case 'CAPTURING': return "Securing Vector";
       case 'COMPLETE': return "Verified";
       default: return "";
@@ -202,7 +250,7 @@ const Camera: React.FC<CameraProps> = ({ onCapture, label = "Verify Identity", i
               autoPlay 
               playsInline 
               muted 
-              className={`w-full h-full object-cover transform -scale-x-100 transition-all duration-1000 ${step === 'CAPTURING' ? 'brightness-110 saturate-125 scale-105' : 'brightness-75 saturate-110 opacity-70'}`}
+              className={`w-full h-full object-cover transition-all duration-1000 ${mode === 'FACE' ? 'transform -scale-x-100' : ''} ${step === 'CAPTURING' ? 'brightness-110 saturate-125 scale-105' : 'brightness-75 saturate-110 opacity-70'}`}
             />
             
             {/* HUD OVERLAYS */}
@@ -213,23 +261,35 @@ const Camera: React.FC<CameraProps> = ({ onCapture, label = "Verify Identity", i
                   <p className="text-[8px] font-mono font-bold text-white">SECURE</p>
                 </div>
                 <div className="text-right">
-                  <p className="text-[6px] font-black uppercase tracking-[0.3em] text-indigo-400">FPS</p>
+                  <p className="text-[6px] font-black uppercase tracking-[0.3em] text-indigo-400">{mode === 'THUMB' ? 'MACRO' : 'FPS'}</p>
                   <p className="text-[8px] font-mono font-bold text-white">60.0</p>
                 </div>
               </div>
 
               <div className="absolute inset-0 flex items-center justify-center">
-                 <div className="relative w-40 h-48 md:w-56 md:h-72">
-                    <div className="absolute top-0 left-0 w-6 h-6 border-t-2 border-l-2 border-cyan-500/80 rounded-tl-2xl shadow-[-6px_-6px_20px_rgba(34,211,238,0.15)]" />
-                    <div className="absolute top-0 right-0 w-6 h-6 border-t-2 border-r-2 border-indigo-500/80 rounded-tr-2xl shadow-[6px_-6px_20px_rgba(99,102,241,0.15)]" />
-                    <div className="absolute bottom-0 left-0 w-6 h-6 border-b-2 border-l-2 border-indigo-500/80 rounded-bl-2xl shadow-[-6px_6px_20px_rgba(99,102,241,0.15)]" />
-                    <div className="absolute bottom-0 right-0 w-6 h-6 border-b-2 border-r-2 border-cyan-500/80 rounded-br-2xl shadow-[6px_6px_20px_rgba(34,211,238,0.15)]" />
-                    <div className="absolute left-0 right-0 h-[2px] bg-gradient-to-r from-transparent via-cyan-400 to-transparent shadow-[0_0_15px_#22d3ee] animate-scan-y z-20 opacity-70" />
-                 </div>
+                 {mode === 'THUMB' ? (
+                   <div className="relative w-40 h-40 md:w-48 md:h-48 flex items-center justify-center">
+                      <div className="absolute inset-0 border-4 border-dashed border-indigo-500/30 rounded-full animate-spin-slow" />
+                      <div className="relative w-32 h-32 md:w-36 md:h-36 opacity-60">
+                         <svg viewBox="0 0 24 24" fill="none" className="w-full h-full text-cyan-400 drop-shadow-[0_0_10px_rgba(34,211,238,0.5)]">
+                           <path d="M12 11c0 3.517-1.009 6.799-2.753 9.571m-3.44-2.04l.054-.09A13.916 13.916 0 008 11a4 4 0 118 0c0 1.017-.07 2.019-.203 3m-4.584 4.013a11.5 11.5 0 005.183-4.113m2.203-1.803a11.517 11.517 0 00.999-5.1" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
+                         </svg>
+                         <div className="absolute inset-0 bg-gradient-to-b from-transparent via-cyan-400/30 to-transparent h-1 w-full animate-scan-y" />
+                      </div>
+                   </div>
+                 ) : (
+                   <div className="relative w-40 h-48 md:w-56 md:h-72">
+                      <div className="absolute top-0 left-0 w-6 h-6 border-t-2 border-l-2 border-cyan-500/80 rounded-tl-2xl shadow-[-6px_-6px_20px_rgba(34,211,238,0.15)]" />
+                      <div className="absolute top-0 right-0 w-6 h-6 border-t-2 border-r-2 border-indigo-500/80 rounded-tr-2xl shadow-[6px_-6px_20px_rgba(99,102,241,0.15)]" />
+                      <div className="absolute bottom-0 left-0 w-6 h-6 border-b-2 border-l-2 border-indigo-500/80 rounded-bl-2xl shadow-[-6px_6px_20px_rgba(99,102,241,0.15)]" />
+                      <div className="absolute bottom-0 right-0 w-6 h-6 border-b-2 border-r-2 border-cyan-500/80 rounded-br-2xl shadow-[6px_6px_20px_rgba(34,211,238,0.15)]" />
+                      <div className="absolute left-0 right-0 h-[2px] bg-gradient-to-r from-transparent via-cyan-400 to-transparent shadow-[0_0_15px_#22d3ee] animate-scan-y z-20 opacity-70" />
+                   </div>
+                 )}
               </div>
             </div>
 
-            {/* INTEGRATED NOTIFICATION OVERLAY (ON FACE PREVIEW) */}
+            {/* INTEGRATED NOTIFICATION OVERLAY */}
             {status && status.type !== 'idle' && (
               <div className="absolute inset-0 z-50 flex items-center justify-center p-6 bg-black/40 backdrop-blur-sm animate-in fade-in duration-300">
                 <div className={`glass w-full max-w-[220px] p-5 rounded-3xl border-2 flex flex-col items-center gap-3 shadow-2xl transition-all ${
@@ -269,8 +329,8 @@ const Camera: React.FC<CameraProps> = ({ onCapture, label = "Verify Identity", i
               </div>
             )}
 
-            {/* LIVENESS PROMPTS */}
-            {(isRegistering) && step !== 'COMPLETE' && !status?.message && (
+            {/* PROGRESS OVERLAY */}
+            {(isRegistering || mode === 'THUMB') && step !== 'COMPLETE' && !status?.message && (
               <div className="absolute inset-x-0 bottom-4 md:bottom-8 flex justify-center px-4 pointer-events-none z-40">
                 <div className="glass w-full px-4 py-3 rounded-2xl border border-white/10 shadow-xl flex flex-col items-center gap-2 animate-in slide-in-from-bottom-8 duration-700">
                   <div className="relative h-8 w-8 flex items-center justify-center">
@@ -301,7 +361,7 @@ const Camera: React.FC<CameraProps> = ({ onCapture, label = "Verify Identity", i
         )}
       </div>
       
-      {!isRegistering && (
+      {!isRegistering && mode !== 'THUMB' && (
         <button
           onClick={handleCapture}
           disabled={!isActive || step === 'COMPLETE' || (status?.type === 'loading')}
