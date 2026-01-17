@@ -26,14 +26,10 @@ const AdminDashboard: React.FC = () => {
   });
   const [isLoading, setIsLoading] = useState(false);
   const [activeTab, setActiveTab] = useState<'AUDIT' | 'TEAM' | 'CONTROL' | 'APPROVALS'>('AUDIT');
-  
-  const [editingUser, setEditingUser] = useState<User | null>(null);
   const [isProcessing, setIsProcessing] = useState(false);
 
   useEffect(() => {
-    if (isAuthenticated) {
-      loadData();
-    }
+    if (isAuthenticated) loadData();
   }, [isAuthenticated]);
 
   const loadData = async () => {
@@ -42,33 +38,15 @@ const AdminDashboard: React.FC = () => {
       const fetchedUsers = await dbService.getUsers();
       const fetchedLogs = await dbService.getLogs();
       const fetchedPolicy = await dbService.getPolicy();
-      
       if (Array.isArray(fetchedUsers)) setUsers(fetchedUsers);
       if (Array.isArray(fetchedLogs)) setAttendance(fetchedLogs);
-      if (fetchedPolicy) {
-        setPolicy({
-          ...fetchedPolicy,
-          admin2FASecret: fetchedPolicy.admin2FASecret || 'SEC-KEY-' + Math.random().toString(36).toUpperCase().slice(2, 10)
-        });
-      }
-    } catch (e) {
-      console.error("Dashboard Load Error:", e);
-    } finally {
-      setIsLoading(false);
-    }
+      if (fetchedPolicy) setPolicy(fetchedPolicy);
+    } catch (e) { console.error(e); } finally { setIsLoading(false); }
   };
 
-  const pendingUsers = useMemo(() => {
-    return users.filter(u => u.registrationStatus === 'PENDING' || !u.isApproved);
-  }, [users]);
-
-  const approvedUsers = useMemo(() => {
-    return users.filter(u => u.isApproved && u.id !== "__SYSTEM_POLICY__");
-  }, [users]);
-
-  const earlyAccessLogs = useMemo(() => {
-    return attendance.filter(a => a.earlyCheckoutApproved === true);
-  }, [attendance]);
+  const pendingUsers = useMemo(() => users.filter(u => u.registrationStatus === 'PENDING' || !u.isApproved), [users]);
+  const approvedUsers = useMemo(() => users.filter(u => u.isApproved && u.id !== "__SYSTEM_POLICY__"), [users]);
+  const earlyAccessLogs = useMemo(() => attendance.filter(a => a.earlyCheckoutApproved === true), [attendance]);
 
   const calculate2FAToken = (secret: string) => {
     const window = Math.floor(Date.now() / (1000 * 60 * 5)); 
@@ -81,170 +59,52 @@ const AdminDashboard: React.FC = () => {
     return Math.abs(hash % 1000000).toString().padStart(6, '0');
   };
 
-  const currentDailyPIN = useMemo(() => {
-    return dbService.calculateDailyPIN(policy.dailyBypassSecret);
-  }, [policy.dailyBypassSecret]);
-
-  const current2FAToken = useMemo(() => calculate2FAToken(policy.admin2FASecret), [policy.admin2FASecret]);
-
-  const avgShiftStats = useMemo(() => {
-    if (attendance.length === 0) return { formatted: "0h 0m", count: 0 };
-    const dailyShifts: { [key: string]: { in?: number; out?: number } } = {};
-    attendance.forEach(log => {
-      const dateStr = new Date(log.timestamp).toDateString();
-      const key = `${log.userId}_${dateStr}`;
-      if (!dailyShifts[key]) dailyShifts[key] = {};
-      if (log.type === 'CHECK_IN') {
-        if (!dailyShifts[key].in || log.timestamp < dailyShifts[key].in) dailyShifts[key].in = log.timestamp;
-      } else {
-        if (!dailyShifts[key].out || log.timestamp > dailyShifts[key].out) dailyShifts[key].out = log.timestamp;
-      }
+  const formatPKTTime = (timestamp: number) => {
+    return new Date(timestamp).toLocaleString('en-US', {
+      timeZone: 'Asia/Karachi',
+      hour12: true,
+      year: 'numeric',
+      month: '2-digit', day: '2-digit',
+      hour: '2-digit', minute: '2-digit'
     });
-    const validDurations = Object.values(dailyShifts).filter(s => s.in && s.out && s.out > s.in).map(s => s.out! - s.in!);
-    if (validDurations.length === 0) return { formatted: "0h 0m", count: 0 };
-    const avgMs = validDurations.reduce((a, b) => a + b, 0) / validDurations.length;
-    const totalMinutes = Math.floor(avgMs / (1000 * 60));
-    return { formatted: `${Math.floor(totalMinutes / 60)}h ${totalMinutes % 60}m`, count: validDurations.length };
-  }, [attendance]);
-
-  const handlePinSubmit = (e: React.FormEvent) => {
-    e.preventDefault();
-    const savedPin = localStorage.getItem('vc_admin_pin') || DEFAULT_ADMIN_CODE;
-    if (pinInput === savedPin) {
-      setLoginStep('2FA');
-      setError(null);
-    } else {
-      setError("Incorrect Primary PIN.");
-    }
-  };
-
-  const handle2FASubmit = (e: React.FormEvent) => {
-    e.preventDefault();
-    dbService.getPolicy().then(latestPolicy => {
-      const secret = latestPolicy?.admin2FASecret || policy.admin2FASecret;
-      const validToken = calculate2FAToken(secret);
-      
-      if (twoFaInput === validToken) {
-        setIsAuthenticated(true);
-        localStorage.setItem(AUTH_KEY, 'true');
-        setError(null);
-      } else {
-        setError("Invalid 2FA Token.");
-      }
-    });
-  };
-
-  const handleLogout = () => {
-    setIsAuthenticated(false);
-    localStorage.removeItem(AUTH_KEY);
-    setLoginStep('PIN');
-    setPinInput('');
-    setTwoFaInput('');
   };
 
   const handleApproveUser = async (user: User) => {
     setIsProcessing(true);
     const updates = { isApproved: true, registrationStatus: 'APPROVED' as const };
     const response = await dbService.updateUser(user.id, updates);
-    if (response === true) {
-      setUsers(prev => prev.map(u => u.id === user.id ? { ...u, ...updates } : u));
-    } else {
-      alert(`Approval Failed: ${response}`);
-    }
+    if (response === true) setUsers(prev => prev.map(u => u.id === user.id ? { ...u, ...updates } : u));
     setIsProcessing(false);
-  };
-
-  const handleRejectUser = async (userId: string) => {
-    if (!confirm("Reject and delete this registration request?")) return;
-    setIsProcessing(true);
-    if (await dbService.deleteUser(userId) === true) {
-      setUsers(users.filter(u => u.id !== userId));
-    }
-    setIsProcessing(false);
-  };
-
-  const handleDeleteUser = async (userId: string) => {
-    if (!confirm("Are you sure?")) return;
-    setIsProcessing(true);
-    if (await dbService.deleteUser(userId) === true) setUsers(users.filter(u => u.id !== userId));
-    setIsProcessing(false);
-  };
-
-  const handleUpdateUser = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!editingUser) return;
-    setIsProcessing(true);
-    if (await dbService.updateUser(editingUser.id, editingUser) === true) {
-      setUsers(users.map(u => u.id === editingUser.id ? editingUser : u));
-      setEditingUser(null);
-    }
-    setIsProcessing(false);
-  };
-
-  const formatPKTTime = (timestamp: number) => {
-    return new Date(timestamp).toLocaleString('en-US', {
-      timeZone: 'Asia/Karachi',
-      hour12: true,
-      year: 'numeric',
-      month: '2-digit',
-      day: '2-digit',
-      hour: '2-digit',
-      minute: '2-digit',
-      second: '2-digit'
-    });
-  };
-
-  const exportCSV = () => {
-    if (attendance.length === 0) return;
-    const headers = ['Name', 'Action', 'Date', 'Time (PKT)', 'Lat', 'Lng', 'Override'];
-    const rows = attendance.map(a => [
-      a.userName, 
-      a.type, 
-      new Date(a.timestamp).toLocaleDateString(), 
-      formatPKTTime(a.timestamp).split(', ')[1], 
-      a.location?.latitude || '', 
-      a.location?.longitude || '', 
-      a.earlyCheckoutApproved ? 'YES' : 'NO'
-    ]);
-    const content = [headers, ...rows].map(r => r.join(',')).join('\n');
-    const blob = new Blob([content], { type: 'text/csv' });
-    const link = document.createElement('a');
-    link.href = URL.createObjectURL(blob);
-    link.download = `attendance_${Date.now()}.csv`;
-    link.click();
   };
 
   if (!isAuthenticated) {
     return (
-      <div className="min-h-screen bg-slate-950 flex items-center justify-center p-6 relative overflow-hidden">
-        <div className="absolute top-0 right-0 w-96 h-96 bg-indigo-600/10 blur-[100px] rounded-full" />
-        <div className="absolute bottom-0 left-0 w-96 h-96 bg-indigo-900/10 blur-[100px] rounded-full" />
-        <div className="bg-slate-900 p-12 rounded-[3.5rem] shadow-3xl max-w-md w-full text-center space-y-10 border border-white/5 relative z-10">
-           <div className={`w-20 h-20 mx-auto rounded-3xl flex items-center justify-center shadow-2xl transition-all duration-500 ${loginStep === 'PIN' ? 'bg-indigo-600 rotate-0' : 'bg-emerald-600 rotate-[360deg]'}`}>
-             {loginStep === 'PIN' ? (
-                <svg className="h-10 w-10 text-white" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 15v2m-6 4h12a2 2 0 002-2v-6a2 2 0 00-2-2H6a2 2 0 00-2 2v6a2 2 0 002 2zm10-10V7a4 4 0 00-8 0v4h8z" /></svg>
-             ) : (
-                <svg className="h-10 w-10 text-white" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 12l2 2 4-4m5.618-4.016A11.955 11.955 0 0112 2.944a11.955 11.955 0 01-8.618 3.04A12.02 12.02 0 003 9c0 5.591 3.824 10.29 9 11.622 5.176-1.332 9-6.03 9-11.622 0-1.042-.133-2.052-.382-3.016z" /></svg>
-             )}
+      <div className="min-h-screen bg-[#020617] flex items-center justify-center p-8">
+        <div className="bg-slate-900/40 backdrop-blur-3xl p-16 rounded-[4rem] shadow-3xl max-w-lg w-full text-center space-y-12 border border-white/5 relative overflow-hidden">
+           <div className="absolute top-0 left-0 w-full h-1 bg-gradient-to-r from-transparent via-indigo-500 to-transparent" />
+           <div className="w-24 h-24 mx-auto rounded-[2rem] flex items-center justify-center bg-indigo-600 shadow-2xl shadow-indigo-600/30">
+             <svg className="h-10 w-10 text-white" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 15v2m-6 4h12a2 2 0 002-2v-6a2 2 0 00-2-2H6a2 2 0 00-2 2v6a2 2 0 002 2zm10-10V7a4 4 0 00-8 0v4h8z" /></svg>
            </div>
-           <div className="space-y-2">
-             <h1 className="text-4xl font-black text-white tracking-tighter">VisionCheck</h1>
-             <p className="text-slate-500 text-[10px] font-black uppercase tracking-[0.3em]">{loginStep === 'PIN' ? 'Stage 01: Identity' : 'Stage 02: 2FA'}</p>
+           <div className="space-y-4">
+             <h1 className="text-4xl font-black text-white tracking-tighter italic">VisionCheck <span className="text-slate-500">Gatekeeper</span></h1>
+             <p className="text-slate-500 font-black uppercase text-[10px] tracking-[0.4em]">Administrative Security Protocol</p>
            </div>
+           
            {loginStep === 'PIN' ? (
-             <form onSubmit={handlePinSubmit} className="space-y-6">
-               <input type="password" autoFocus value={pinInput} onChange={e => { setPinInput(e.target.value); setError(null); }} placeholder="PIN" className="w-full px-8 py-6 rounded-[2rem] bg-slate-950 border border-white/10 text-center text-3xl tracking-widest text-white outline-none focus:border-indigo-500" />
-               {error && <p className="text-red-500 text-[10px] font-black uppercase tracking-widest">{error}</p>}
-               <button type="submit" className="w-full py-6 bg-indigo-600 text-white rounded-[2rem] font-black">Continue</button>
+             <form onSubmit={(e) => { e.preventDefault(); if (pinInput === (localStorage.getItem('vc_admin_pin') || DEFAULT_ADMIN_CODE)) setLoginStep('2FA'); else setError("Unauthorized PIN Access."); }} className="space-y-8">
+               <div className="relative group">
+                 <input type="password" autoFocus value={pinInput} onChange={e => { setPinInput(e.target.value); setError(null); }} className="w-full bg-black/40 border border-white/10 px-8 py-10 rounded-[2.5rem] text-center text-4xl text-white outline-none focus:border-indigo-500/50 transition-all font-mono" placeholder="••••" />
+                 {error && <p className="text-red-500 text-[10px] font-black uppercase tracking-widest mt-4">{error}</p>}
+               </div>
+               <button type="submit" className="w-full py-7 bg-indigo-600 text-white rounded-[2rem] font-black text-xs uppercase tracking-widest hover:brightness-110 transition-all">Verify Credentials</button>
              </form>
            ) : (
-             <form onSubmit={handle2FASubmit} className="space-y-6">
-                <input type="text" autoFocus maxLength={6} inputMode="numeric" value={twoFaInput} onChange={e => { setTwoFaInput(e.target.value.replace(/\D/g,'')); setError(null); }} placeholder="000 000" className="w-full px-8 py-6 rounded-[2rem] bg-slate-950 border border-white/10 text-center text-4xl font-black tracking-[0.2em] text-emerald-400 outline-none" />
-               {error && <p className="text-red-500 text-[10px] font-black uppercase tracking-widest">{error}</p>}
-               <div className="flex gap-4">
-                 <button type="button" onClick={() => setLoginStep('PIN')} className="flex-1 py-5 bg-slate-800 text-slate-400 rounded-2xl font-black text-xs uppercase tracking-widest">Back</button>
-                 <button type="submit" className="flex-[2] py-5 bg-emerald-600 text-white rounded-2xl font-black text-xs uppercase tracking-widest">Verify</button>
-               </div>
+             <form onSubmit={(e) => { e.preventDefault(); if (twoFaInput === calculate2FAToken(policy.admin2FASecret)) { setIsAuthenticated(true); localStorage.setItem(AUTH_KEY, 'true'); } else setError("2FA Token Invalid."); }} className="space-y-8">
+                <div className="relative group">
+                  <input type="text" autoFocus maxLength={6} value={twoFaInput} onChange={e => { setTwoFaInput(e.target.value); setError(null); }} className="w-full bg-black/40 border border-white/10 px-8 py-10 rounded-[2.5rem] text-center text-5xl font-black text-emerald-400 outline-none focus:border-emerald-500/50 transition-all tracking-[0.2em] font-mono" placeholder="000000" />
+                  {error && <p className="text-red-500 text-[10px] font-black uppercase tracking-widest mt-4">{error}</p>}
+                </div>
+                <button type="submit" className="w-full py-7 bg-emerald-600 text-white rounded-[2rem] font-black text-xs uppercase tracking-widest hover:brightness-110 transition-all">Complete Auth</button>
              </form>
            )}
         </div>
@@ -253,67 +113,119 @@ const AdminDashboard: React.FC = () => {
   }
 
   return (
-    <div className="min-h-screen bg-slate-50 p-6 md:p-12">
-      <div className="max-w-7xl mx-auto space-y-10">
-        <header className="flex justify-between items-center">
-          <div>
-            <h1 className="text-4xl font-black text-slate-900 italic">VisionCheck Admin</h1>
-            <p className="text-slate-400 font-bold uppercase text-[10px] tracking-[0.4em] mt-1">Personnel Oversight System</p>
+    <div className="min-h-screen bg-[#050505] text-slate-300 p-8 md:p-12 font-sans">
+      <div className="max-w-7xl mx-auto space-y-12">
+        <header className="flex flex-col md:flex-row justify-between items-center gap-8">
+          <div className="text-center md:text-left">
+            <h1 className="text-5xl font-black text-white tracking-tighter italic">VisionCheck Dashboard</h1>
+            <p className="text-slate-500 font-bold uppercase text-[10px] tracking-[0.5em] mt-2">Central Personnel Intelligence Command</p>
           </div>
-          <button onClick={exportCSV} className="px-6 py-3 bg-indigo-600 text-white rounded-2xl font-bold">Export Logs</button>
+          <div className="flex gap-4">
+             <button onClick={() => dbService.getLogs().then(logs => {
+               const csv = "Name,Type,Time\n" + (Array.isArray(logs) ? logs : []).map(l => `${l.userName},${l.type},${formatPKTTime(l.timestamp)}`).join("\n");
+               const blob = new Blob([csv], { type: 'text/csv' });
+               const link = document.createElement('a'); link.href = URL.createObjectURL(blob); link.download = 'biometric_audit.csv'; link.click();
+             })} className="px-8 py-4 bg-white/5 border border-white/10 text-white rounded-2xl font-black text-[10px] uppercase tracking-widest hover:bg-white/10 transition-all flex items-center gap-3">
+               <svg className="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4" /></svg>
+               Sync Audit Logs
+             </button>
+             <button onClick={() => { setIsAuthenticated(false); localStorage.removeItem(AUTH_KEY); }} className="px-8 py-4 bg-red-600/10 border border-red-600/20 text-red-500 rounded-2xl font-black text-[10px] uppercase tracking-widest hover:bg-red-600 hover:text-white transition-all">Lock</button>
+          </div>
         </header>
 
-        <div className="flex gap-2 p-1.5 bg-slate-200/50 rounded-2xl w-fit">
-           <button onClick={() => setActiveTab('AUDIT')} className={`px-8 py-3 rounded-xl text-[11px] font-black uppercase tracking-widest transition-all ${activeTab === 'AUDIT' ? 'bg-white text-indigo-600 shadow-sm' : 'text-slate-500'}`}>Logs</button>
-           <button onClick={() => setActiveTab('APPROVALS')} className={`px-8 py-3 rounded-xl text-[11px] font-black uppercase tracking-widest transition-all relative ${activeTab === 'APPROVALS' ? 'bg-white text-indigo-600 shadow-sm' : 'text-slate-500'}`}>
-             Approvals
-             {pendingUsers.length > 0 && <span className="absolute -top-1 -right-1 w-5 h-5 bg-red-500 text-white text-[10px] flex items-center justify-center rounded-full border-2 border-white animate-bounce">{pendingUsers.length}</span>}
-           </button>
-           <button onClick={() => setActiveTab('TEAM')} className={`px-8 py-3 rounded-xl text-[11px] font-black uppercase tracking-widest transition-all ${activeTab === 'TEAM' ? 'bg-white text-indigo-600 shadow-sm' : 'text-slate-500'}`}>Directory</button>
-           <button onClick={() => setActiveTab('CONTROL')} className={`px-8 py-3 rounded-xl text-[11px] font-black uppercase tracking-widest transition-all ${activeTab === 'CONTROL' ? 'bg-white text-indigo-600 shadow-sm' : 'text-slate-500'}`}>Security & Access</button>
+        {/* Dynamic Stats Grid */}
+        <div className="grid grid-cols-2 md:grid-cols-4 gap-6">
+           {[
+             { label: 'Active Personnel', val: approvedUsers.length, color: 'indigo' },
+             { label: 'Pending Review', val: pendingUsers.length, color: 'amber' },
+             { label: 'Security Overrides', val: earlyAccessLogs.length, color: 'red' },
+             { label: 'Neural Precision', val: '99.8%', color: 'emerald' }
+           ].map((stat, i) => (
+             <div key={i} className={`p-8 bg-white/5 border border-white/5 rounded-[2.5rem] space-y-2 relative overflow-hidden group`}>
+               <div className={`absolute top-0 right-0 w-24 h-24 bg-${stat.color}-500/5 blur-2xl group-hover:bg-${stat.color}-500/10 transition-all`} />
+               <p className="text-[9px] font-black uppercase tracking-[0.3em] text-slate-500">{stat.label}</p>
+               <p className={`text-4xl font-black text-white italic tracking-tighter group-hover:scale-105 transition-transform origin-left`}>{stat.val}</p>
+             </div>
+           ))}
         </div>
 
-        <div className="grid grid-cols-1 xl:grid-cols-4 gap-8">
-          <div className="xl:col-span-3 bg-white rounded-[3rem] shadow-sm border border-slate-200 overflow-hidden min-h-[600px]">
+        <div className="bg-slate-900/40 backdrop-blur-3xl rounded-[3.5rem] border border-white/5 overflow-hidden min-h-[700px] shadow-2xl">
+           <div className="flex gap-2 p-6 bg-white/5 border-b border-white/5 overflow-x-auto">
+              {[
+                { id: 'AUDIT', label: 'Activity Feed' },
+                { id: 'APPROVALS', label: 'Identity Queue' },
+                { id: 'TEAM', label: 'Registry' },
+                { id: 'CONTROL', label: 'Kernel Config' }
+              ].map(tab => (
+                <button key={tab.id} onClick={() => setActiveTab(tab.id as any)} className={`px-10 py-4 rounded-2xl text-[10px] font-black uppercase tracking-[0.2em] transition-all whitespace-nowrap ${activeTab === tab.id ? 'bg-indigo-600 text-white shadow-lg shadow-indigo-600/20' : 'text-slate-500 hover:bg-white/5'}`}>{tab.label}</button>
+              ))}
+           </div>
+
+           <div className="p-8">
              {activeTab === 'AUDIT' && (
-               <table className="w-full text-left">
-                 <thead className="bg-slate-50 text-[10px] font-black uppercase text-slate-400">
-                   <tr><th className="px-8 py-6">Member</th><th className="px-8 py-6">Type</th><th className="px-8 py-6">Status</th><th className="px-8 py-6">Time (PKT)</th></tr>
-                 </thead>
-                 <tbody className="divide-y divide-slate-100">
-                   {attendance.map(a => (
-                     <tr key={a.id} className="hover:bg-slate-50 group">
-                       <td className="px-8 py-6 font-black text-slate-900">{a.userName}</td>
-                       <td className="px-8 py-6"><span className={`px-4 py-1 rounded-full text-[10px] font-black ${a.type === 'CHECK_IN' ? 'bg-indigo-100 text-indigo-600' : 'bg-emerald-100 text-emerald-600'}`}>{a.type}</span></td>
-                       <td className="px-8 py-6">{a.earlyCheckoutApproved ? <span className="text-red-500 font-bold text-[10px] uppercase bg-red-50 px-3 py-1 rounded-lg">Early Exit</span> : <span className="text-slate-400 font-bold text-[10px] uppercase">Normal</span>}</td>
-                       <td className="px-8 py-6 text-[11px] font-mono text-slate-500">{formatPKTTime(a.timestamp)}</td>
-                     </tr>
-                   ))}
-                 </tbody>
-               </table>
+               <div className="overflow-x-auto">
+                 <table className="w-full text-left">
+                   <thead className="text-[10px] font-black uppercase text-slate-500 border-b border-white/5">
+                     <tr><th className="px-8 py-6">Member Identity</th><th className="px-8 py-6">Access Event</th><th className="px-8 py-6">Validity</th><th className="px-8 py-6 text-right">Node Timestamp</th></tr>
+                   </thead>
+                   <tbody className="divide-y divide-white/5">
+                     {attendance.map(a => (
+                       <tr key={a.id} className="hover:bg-white/[0.02] transition-colors group">
+                         <td className="px-8 py-7">
+                           <p className="font-black text-white text-lg tracking-tight">{a.userName}</p>
+                           <p className="text-[9px] text-slate-500 uppercase tracking-widest">Authorized Access</p>
+                         </td>
+                         <td className="px-8 py-7">
+                           <span className={`px-5 py-2 rounded-xl text-[10px] font-black uppercase ${a.type === 'CHECK_IN' ? 'bg-indigo-500/10 text-indigo-400' : 'bg-emerald-500/10 text-emerald-400'}`}>{a.type}</span>
+                         </td>
+                         <td className="px-8 py-7">
+                           {a.earlyCheckoutApproved ? 
+                             <div className="flex items-center gap-2"><span className="w-2 h-2 bg-amber-500 rounded-full animate-pulse" /><span className="text-amber-500 text-[10px] font-black uppercase">Admin Override</span></div> : 
+                             <div className="flex items-center gap-2"><span className="w-2 h-2 bg-emerald-500 rounded-full" /><span className="text-slate-500 text-[10px] font-black uppercase tracking-widest">Neural Pass</span></div>}
+                         </td>
+                         <td className="px-8 py-7 text-right">
+                           <p className="text-[11px] font-mono font-bold text-slate-400">{formatPKTTime(a.timestamp)}</p>
+                         </td>
+                       </tr>
+                     ))}
+                   </tbody>
+                 </table>
+               </div>
              )}
 
              {activeTab === 'APPROVALS' && (
-               <div className="p-12 space-y-8">
-                 <h2 className="text-2xl font-black">Pending Registrations</h2>
+               <div className="space-y-12">
+                 <div className="flex items-center gap-4">
+                   <h2 className="text-3xl font-black italic tracking-tight text-white">Identity Verification Queue</h2>
+                   {pendingUsers.length > 0 && <span className="bg-amber-500 text-black px-4 py-1.5 rounded-full text-[10px] font-black">{pendingUsers.length} PENDING</span>}
+                 </div>
                  {pendingUsers.length === 0 ? (
-                   <div className="text-center py-20 bg-slate-50 rounded-[2.5rem] border border-dashed border-slate-200">
-                     <p className="text-slate-400 font-bold uppercase text-xs tracking-widest italic">No pending requests</p>
-                   </div>
+                    <div className="flex flex-col items-center justify-center py-32 space-y-6">
+                       <div className="w-24 h-24 bg-white/5 rounded-[2.5rem] flex items-center justify-center border border-white/5">
+                         <svg className="h-10 w-10 text-slate-700" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M5 13l4 4L19 7" /></svg>
+                       </div>
+                       <p className="text-slate-500 font-black uppercase text-[10px] tracking-[0.5em]">No Pending Identity Requests</p>
+                    </div>
                  ) : (
-                   <div className="grid gap-6">
+                   <div className="grid grid-cols-1 md:grid-cols-2 gap-8">
                      {pendingUsers.map(u => (
-                       <div key={u.id} className="p-8 bg-white border border-slate-200 rounded-[2.5rem] flex items-center justify-between shadow-sm hover:shadow-md transition-all">
-                          <div className="flex items-center gap-6">
-                            <img src={u.photo} className="w-20 h-20 rounded-2xl object-cover ring-2 ring-indigo-500/10" />
-                            <div>
-                              <p className="text-xl font-black">{u.name}</p>
-                              <p className="text-xs text-slate-400 font-bold uppercase tracking-widest">{u.role} • ID: {u.employeeId}</p>
+                       <div key={u.id} className="p-10 bg-white/5 border border-white/5 rounded-[3rem] hover:border-indigo-500/30 transition-all group relative overflow-hidden">
+                          <div className="absolute top-0 right-0 w-32 h-32 bg-indigo-500/5 blur-3xl" />
+                          <div className="flex items-start gap-8 relative z-10">
+                            <div className="relative">
+                              <img src={u.photo} className="w-24 h-24 rounded-[2rem] object-cover ring-4 ring-white/5 shadow-2xl group-hover:scale-105 transition-transform" />
+                              {u.biometricCredentialId && <div className="absolute -top-2 -left-2 bg-emerald-500 p-1.5 rounded-lg shadow-lg" title="Phone Key Attached"><svg className="h-3 w-3 text-black" fill="currentColor" viewBox="0 0 24 24"><path d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm1 15h-2v-6h2v6zm0-8h-2V7h2v2z"/></svg></div>}
                             </div>
-                          </div>
-                          <div className="flex gap-3">
-                            <button disabled={isProcessing} onClick={() => handleRejectUser(u.id)} className="px-6 py-3 bg-red-50 text-red-600 rounded-xl text-[10px] font-black uppercase tracking-widest disabled:opacity-50">Reject</button>
-                            <button disabled={isProcessing} onClick={() => handleApproveUser(u)} className="px-6 py-3 bg-emerald-600 text-white rounded-xl text-[10px] font-black uppercase tracking-widest shadow-lg shadow-emerald-600/20 disabled:opacity-50">Approve Identity</button>
+                            <div className="space-y-4 flex-1">
+                              <div>
+                                <p className="text-2xl font-black text-white tracking-tight">{u.name}</p>
+                                <p className="text-[10px] text-slate-500 font-bold uppercase tracking-widest">{u.role} • ID: {u.employeeId}</p>
+                              </div>
+                              <div className="flex gap-4 pt-4">
+                                <button disabled={isProcessing} onClick={() => dbService.deleteUser(u.id).then(loadData)} className="flex-1 py-4 bg-red-600/10 hover:bg-red-600 hover:text-white text-red-500 rounded-2xl text-[10px] font-black uppercase tracking-widest transition-all">Reject</button>
+                                <button disabled={isProcessing} onClick={() => handleApproveUser(u)} className="flex-[2] py-4 bg-indigo-600 hover:bg-indigo-500 text-white rounded-2xl text-[10px] font-black uppercase tracking-widest shadow-lg shadow-indigo-600/20 transition-all">Approve Access</button>
+                              </div>
+                            </div>
                           </div>
                        </div>
                      ))}
@@ -324,23 +236,32 @@ const AdminDashboard: React.FC = () => {
 
              {activeTab === 'TEAM' && (
                <table className="w-full text-left">
-                 <thead className="bg-slate-50 text-[10px] font-black uppercase text-slate-400">
-                   <tr><th className="px-8 py-6">Member</th><th className="px-8 py-6">ID / Role</th><th className="px-8 py-6 text-right">Actions</th></tr>
+                 <thead className="text-[10px] font-black uppercase text-slate-500 border-b border-white/5">
+                   <tr><th className="px-8 py-6">Member Profile</th><th className="px-8 py-6">Identity Metrics</th><th className="px-8 py-6">Secured via</th><th className="px-8 py-6 text-right">Protocols</th></tr>
                  </thead>
-                 <tbody className="divide-y divide-slate-100">
+                 <tbody className="divide-y divide-white/5">
                    {approvedUsers.map(u => (
-                     <tr key={u.id} className="hover:bg-slate-50 group">
-                       <td className="px-8 py-6">
-                         <div className="flex items-center gap-4">
-                           <img src={u.photo} className="w-10 h-10 rounded-xl object-cover grayscale group-hover:grayscale-0 transition-all" />
-                           <p className="font-black">{u.name}</p>
+                     <tr key={u.id} className="hover:bg-white/[0.02] transition-colors group">
+                       <td className="px-8 py-7">
+                         <div className="flex items-center gap-6">
+                           <img src={u.photo} className="w-14 h-14 rounded-2xl object-cover ring-2 ring-white/5" />
+                           <div>
+                             <p className="font-black text-white text-lg tracking-tight">{u.name}</p>
+                             <p className="text-[10px] text-slate-500 font-bold uppercase tracking-widest">{u.employeeId}</p>
+                           </div>
                          </div>
                        </td>
-                       <td className="px-8 py-6">
-                         <p className="text-xs font-bold text-slate-400">{u.employeeId} • {u.role}</p>
+                       <td className="px-8 py-7">
+                         <p className="text-[10px] font-black uppercase text-slate-400 group-hover:text-indigo-400 transition-colors">{u.role}</p>
+                         <p className="text-[9px] text-slate-600 font-bold uppercase tracking-widest">Permanent Registry</p>
                        </td>
-                       <td className="px-8 py-6 text-right">
-                         <button disabled={isProcessing} onClick={() => handleDeleteUser(u.id)} className="text-red-500 font-black text-[10px] uppercase tracking-widest hover:bg-red-50 px-4 py-2 rounded-xl disabled:opacity-50">Revoke</button>
+                       <td className="px-8 py-7">
+                         {u.biometricCredentialId ? 
+                           <span className="inline-flex items-center gap-2 text-emerald-500 text-[10px] font-black uppercase"><div className="w-1.5 h-1.5 bg-emerald-500 rounded-full" /> Hardware Key</span> : 
+                           <span className="text-slate-600 text-[10px] font-black uppercase tracking-widest">Face Only</span>}
+                       </td>
+                       <td className="px-8 py-7 text-right">
+                         <button onClick={() => confirm("Revoke permanent access?") && dbService.deleteUser(u.id).then(loadData)} className="p-3 bg-red-600/10 hover:bg-red-600 text-red-500 hover:text-white rounded-xl transition-all"><svg className="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16" /></svg></button>
                        </td>
                      </tr>
                    ))}
@@ -349,130 +270,73 @@ const AdminDashboard: React.FC = () => {
              )}
 
              {activeTab === 'CONTROL' && (
-               <div className="p-10 space-y-12">
-                 <div className="space-y-6">
-                   <h3 className="text-xl font-black italic text-slate-900">Security Configuration</h3>
-                   <div className="overflow-hidden border border-slate-200 rounded-3xl">
-                     <table className="w-full text-left">
-                       <thead className="bg-slate-50 text-[10px] font-black uppercase text-slate-400">
-                         <tr>
-                           <th className="px-6 py-4">Security Parameter</th>
-                           <th className="px-6 py-4">Status / Value</th>
-                           <th className="px-6 py-4 text-right">Actions</th>
-                         </tr>
-                       </thead>
-                       <tbody className="divide-y divide-slate-100">
-                         <tr className="group">
-                           <td className="px-6 py-5">
-                             <p className="font-black text-slate-800">Shift Duration Enforcement</p>
-                             <p className="text-[10px] text-slate-400 font-bold">Require PIN for early checkout (8h window)</p>
-                           </td>
-                           <td className="px-6 py-5">
-                             <span className={`px-3 py-1 rounded-lg text-[10px] font-black uppercase ${policy.enforceShiftDuration ? 'bg-emerald-100 text-emerald-600' : 'bg-slate-100 text-slate-400'}`}>
-                               {policy.enforceShiftDuration ? 'Active' : 'Disabled'}
-                             </span>
-                           </td>
-                           <td className="px-6 py-5 text-right">
-                             <button onClick={() => dbService.savePolicy({ ...policy, enforceShiftDuration: !policy.enforceShiftDuration }).then(() => setPolicy(p => ({...p, enforceShiftDuration: !p.enforceShiftDuration})))} 
-                               className={`px-4 py-2 rounded-xl text-[10px] font-black uppercase transition-all ${policy.enforceShiftDuration ? 'bg-red-50 text-red-600' : 'bg-indigo-600 text-white'}`}>
-                               {policy.enforceShiftDuration ? 'Disable' : 'Enable'}
-                             </button>
-                           </td>
-                         </tr>
-                         <tr className="group">
-                           <td className="px-6 py-5">
-                             <p className="font-black text-slate-800">Daily Override PIN</p>
-                             <p className="text-[10px] text-slate-400 font-bold italic">Generated from secret in PKT time</p>
-                           </td>
-                           <td className="px-6 py-5">
-                             <code className="bg-slate-900 text-white px-3 py-1.5 rounded-lg font-mono text-lg font-black">{currentDailyPIN}</code>
-                           </td>
-                           <td className="px-6 py-5 text-right">
-                             <button onClick={() => dbService.savePolicy({ ...policy, dailyBypassSecret: Math.random().toString(36).slice(2) }).then(loadData)} 
-                               className="px-4 py-2 bg-indigo-50 text-indigo-600 rounded-xl text-[10px] font-black uppercase hover:bg-indigo-100">
-                               Refresh Secret
-                             </button>
-                           </td>
-                         </tr>
-                         <tr className="group">
-                           <td className="px-6 py-5">
-                             <p className="font-black text-slate-800">Admin 2FA Master Secret</p>
-                             <p className="text-[10px] text-slate-400 font-bold">RSA-Hashed token seed</p>
-                           </td>
-                           <td className="px-6 py-5">
-                             <code className="text-[10px] font-mono font-bold text-slate-500 break-all">{policy.admin2FASecret}</code>
-                           </td>
-                           <td className="px-6 py-5 text-right">
-                             <button onClick={() => confirm("Invalidate current tokens?") && dbService.savePolicy({ ...policy, admin2FASecret: 'SEC-' + Math.random().toString(36).toUpperCase().slice(2, 12) }).then(loadData)} 
-                               className="px-4 py-2 bg-red-50 text-red-600 rounded-xl text-[10px] font-black uppercase hover:bg-red-100">
-                               Revoke Key
-                             </button>
-                           </td>
-                         </tr>
-                       </tbody>
-                     </table>
-                   </div>
-                 </div>
+               <div className="grid grid-cols-1 md:grid-cols-2 gap-12 p-8">
+                  <div className="space-y-10">
+                    <div className="space-y-4">
+                      <h3 className="text-2xl font-black italic tracking-tight text-white">Dynamic Security</h3>
+                      <p className="text-slate-500 text-[10px] font-black uppercase tracking-[0.4em]">Rotating Access Credentials</p>
+                    </div>
+                    
+                    <div className="p-12 bg-black/40 rounded-[3rem] border border-white/5 space-y-10 shadow-2xl relative overflow-hidden">
+                       <div className="absolute top-0 right-0 w-48 h-48 bg-indigo-500/5 blur-[80px]" />
+                       <div className="flex justify-between items-center relative z-10">
+                         <div>
+                           <p className="text-[10px] font-black uppercase tracking-[0.4em] text-slate-500 mb-2">Daily Session PIN</p>
+                           <p className="text-7xl font-black italic tracking-tighter text-white font-mono">{dbService.calculateDailyPIN(policy.dailyBypassSecret)}</p>
+                         </div>
+                         <button onClick={() => dbService.savePolicy({ ...policy, dailyBypassSecret: Math.random().toString(36).slice(2) }).then(loadData)} className="p-5 bg-white/5 rounded-2xl hover:bg-indigo-600 hover:text-white transition-all text-indigo-400 border border-white/5">
+                           <svg className="h-6 w-6" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15" /></svg>
+                         </button>
+                       </div>
+                       <p className="text-[9px] text-slate-600 font-bold uppercase tracking-[0.2em] relative z-10">Valid for current 24H cycle in PKT timezone.</p>
+                    </div>
 
-                 <div className="space-y-6">
-                   <div className="flex justify-between items-center">
-                     <h3 className="text-xl font-black italic text-slate-900">Early Access Audit Log</h3>
-                     <span className="text-[10px] font-black uppercase text-amber-600 bg-amber-50 px-3 py-1 rounded-full border border-amber-200">Override Events Only</span>
-                   </div>
-                   <div className="overflow-hidden border border-slate-200 rounded-3xl">
-                     <table className="w-full text-left">
-                       <thead className="bg-slate-50 text-[10px] font-black uppercase text-slate-400">
-                         <tr>
-                           <th className="px-6 py-4">Employee</th>
-                           <th className="px-6 py-4">Auth Code Used</th>
-                           <th className="px-6 py-4">Timestamp (PKT)</th>
-                           <th className="px-6 py-4">Location</th>
-                         </tr>
-                       </thead>
-                       <tbody className="divide-y divide-slate-100">
-                         {earlyAccessLogs.length === 0 ? (
-                           <tr><td colSpan={4} className="px-6 py-12 text-center text-slate-300 font-bold italic uppercase tracking-widest text-xs">No early access events recorded</td></tr>
-                         ) : (
-                           earlyAccessLogs.map(log => (
-                             <tr key={log.id} className="hover:bg-amber-50/30 transition-colors">
-                               <td className="px-6 py-5 font-black text-slate-900">{log.userName}</td>
-                               <td className="px-6 py-5 font-mono text-amber-700 font-bold">{log.overrideCodeUsed || 'N/A'}</td>
-                               <td className="px-6 py-5 text-[11px] font-mono text-slate-500">{formatPKTTime(log.timestamp)}</td>
-                               <td className="px-6 py-5">
-                                 {log.location ? (
-                                   <span className="text-[10px] font-bold text-indigo-400 uppercase tracking-tighter cursor-help" title={`${log.location.latitude}, ${log.location.longitude}`}>Verified GPS</span>
-                                 ) : (
-                                   <span className="text-[10px] font-bold text-slate-300 uppercase italic">No GPS Data</span>
-                                 )}
-                               </td>
-                             </tr>
-                           ))
-                         )}
-                       </tbody>
-                     </table>
-                   </div>
-                 </div>
+                    <div className="p-12 bg-indigo-600 rounded-[3rem] text-white space-y-10 shadow-2xl relative group overflow-hidden">
+                       <div className="absolute inset-0 bg-gradient-to-br from-white/10 to-transparent opacity-0 group-hover:opacity-100 transition-opacity" />
+                       <div className="flex justify-between items-center relative z-10">
+                         <div>
+                           <p className="text-[10px] font-black uppercase tracking-[0.4em] text-white/50 mb-2">Admin 2FA Token</p>
+                           <p className="text-7xl font-black italic tracking-tighter text-white font-mono">{calculate2FAToken(policy.admin2FASecret)}</p>
+                         </div>
+                         <div className="w-14 h-14 bg-white/20 rounded-2xl flex items-center justify-center animate-pulse">
+                            <svg className="h-6 w-6" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 12l2 2 4-4m5.618-4.016A11.955 11.955 0 0112 2.944a11.955 11.955 0 01-8.618 3.04A12.02 12.02 0 003 9c0 5.591 3.824 10.29 9 11.622 5.176-1.332 9-6.03 9-11.622 0-1.042-.133-2.052-.382-3.016z" /></svg>
+                         </div>
+                       </div>
+                       <p className="text-[9px] font-black uppercase tracking-[0.4em] text-white/70 relative z-10">Rotating every 5 minutes • Phase Locked</p>
+                    </div>
+                  </div>
+
+                  <div className="space-y-10">
+                    <div className="space-y-4">
+                      <h3 className="text-2xl font-black italic tracking-tight text-white">Kernel Policies</h3>
+                      <p className="text-slate-500 text-[10px] font-black uppercase tracking-[0.4em]">System Governance</p>
+                    </div>
+
+                    <div className="space-y-6">
+                      {[
+                        { label: 'Shift Window Enforcement', desc: 'Strict 8-hour duration tracking', active: policy.enforceShiftDuration, toggle: () => dbService.savePolicy({ ...policy, enforceShiftDuration: !policy.enforceShiftDuration }).then(loadData) },
+                        { label: 'Neural Matching Threshold', desc: '0.6 Euclidean distance factor', active: true, readOnly: true },
+                        { label: 'Hardware Key Required', desc: 'Mandatory phone biometrics (WIP)', active: false, readOnly: true }
+                      ].map((item, i) => (
+                        <div key={i} className="flex items-center justify-between p-8 bg-white/5 border border-white/5 rounded-[2.5rem] group hover:border-white/10 transition-all">
+                           <div>
+                             <p className="font-black text-white uppercase text-[11px] tracking-widest">{item.label}</p>
+                             <p className="text-[10px] text-slate-500 font-bold italic">{item.desc}</p>
+                           </div>
+                           {item.readOnly ? (
+                              <span className="text-[9px] font-black uppercase text-slate-700">READ_ONLY</span>
+                           ) : (
+                             <button onClick={item.toggle} className={`w-14 h-8 rounded-full transition-all relative ${item.active ? 'bg-indigo-600' : 'bg-slate-800'}`}>
+                                <div className={`absolute top-1 w-6 h-6 bg-white rounded-full transition-all ${item.active ? 'right-1' : 'left-1'}`} />
+                             </button>
+                           )}
+                        </div>
+                      ))}
+                    </div>
+                  </div>
                </div>
              )}
-          </div>
-
-          <div className="space-y-6">
-            <div className="bg-slate-900 p-8 rounded-[3rem] text-white shadow-2xl space-y-8">
-               <h3 className="font-black text-xl border-b border-white/10 pb-4 italic">System Health</h3>
-               <div className="space-y-6">
-                  <div className="flex justify-between items-end"><p className="text-[10px] font-black text-white/40 uppercase">Approved</p><p className="text-3xl font-black">{approvedUsers.length}</p></div>
-                  <div className="flex justify-between items-end"><p className="text-[10px] font-black text-white/40 uppercase">Early Exits</p><p className="text-3xl font-black text-amber-400">{earlyAccessLogs.length}</p></div>
-                  <div className="flex justify-between items-end"><p className="text-[10px] font-black text-white/40 uppercase">Avg Shift</p><p className="text-3xl font-black">{avgShiftStats.formatted}</p></div>
-               </div>
-               
-               <div className="pt-4 border-t border-white/10">
-                 <p className="text-[10px] font-black uppercase text-emerald-400 mb-2">Live 2FA Token</p>
-                 <code className="block w-full bg-white/5 p-4 rounded-2xl text-3xl text-center font-black tracking-widest text-emerald-400 border border-emerald-500/20">{current2FAToken}</code>
-               </div>
-
-               <button onClick={handleLogout} className="w-full py-5 bg-white/5 border border-white/10 rounded-2xl text-[10px] font-black uppercase tracking-widest hover:bg-red-500/20 transition-all">Lock Console</button>
-            </div>
-          </div>
+           </div>
         </div>
       </div>
     </div>

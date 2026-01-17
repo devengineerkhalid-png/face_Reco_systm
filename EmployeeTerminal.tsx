@@ -1,9 +1,10 @@
-
 import React, { useState, useEffect } from 'react';
 import { User, AttendanceRecord, AttendanceType, AppPolicy } from './types';
 import Camera from './components/Camera';
 import { recognizeFaceLocal, initModels } from './services/faceRecognitionService';
 import { dbService } from './services/dbService';
+import { biometricService } from './services/biometricService';
+import { soundService } from './services/soundService';
 
 const MS_PER_HOUR = 60 * 60 * 1000;
 
@@ -16,7 +17,7 @@ const EmployeeTerminal: React.FC = () => {
     dailyBypassSecret: '1234',
     admin2FASecret: 'MASTER-SECRET-VISION-CHECK' 
   });
-  const [activeAction, setActiveAction] = useState<AttendanceType | 'REGISTER' | null>(null);
+  const [activeAction, setActiveAction] = useState<AttendanceType | 'REGISTER' | 'BIO_SCAN' | null>(null);
   const [dbState, setDbState] = useState<'CONNECTING' | 'CONNECTED' | 'ERROR_CONFIG'>('CONNECTING');
   const [aiLoaded, setAiLoaded] = useState(false);
   const [cameraRetryKey, setCameraRetryKey] = useState(0); 
@@ -26,6 +27,7 @@ const EmployeeTerminal: React.FC = () => {
   const [regRole, setRegRole] = useState('');
   const [capturedData, setCapturedData] = useState<{image: string, video?: string} | null>(null);
   const [tempDescriptor, setTempDescriptor] = useState<number[] | null>(null);
+  const [tempBiometric, setTempBiometric] = useState<{ credentialId: string; publicKey: string } | null>(null);
 
   const [status, setStatus] = useState<{ type: 'idle' | 'loading' | 'success' | 'error' | 'warning', message: string }>({ type: 'idle', message: '' });
   const [showOverride, setShowOverride] = useState(false);
@@ -33,9 +35,21 @@ const EmployeeTerminal: React.FC = () => {
   const [overrideError, setOverrideError] = useState<string | null>(null);
   const [pendingCheckoutData, setPendingCheckoutData] = useState<{ userId: string, userName: string, confidence: number } | null>(null);
 
+  // Status-driven human voice triggers (Fallback for generic statuses)
+  useEffect(() => {
+    // Only play generic sounds if we haven't already triggered a specific one
+    // Note: Most specific sounds are triggered manually in the logic below
+    if (status.type === 'error' && !status.message.includes('Shift Not Completed') && !status.message.includes('Face already registered')) {
+      soundService.playError();
+    } else if (status.type === 'warning' && !status.message.includes('Already Checked in')) {
+      soundService.playWarning();
+    }
+  }, [status]);
+
   useEffect(() => {
     loadData();
     initializeAI();
+    soundService.playWelcome();
   }, []);
 
   const initializeAI = async () => {
@@ -69,77 +83,87 @@ const EmployeeTerminal: React.FC = () => {
     return new Date(timestamp).toDateString() === new Date().toDateString();
   };
 
+  const handleBiometricAuth = async () => {
+    if (!activeAction || activeAction === 'REGISTER') return;
+    setStatus({ type: 'loading', message: 'Authenticating Biometrics...' });
+    const credentialId = await biometricService.authenticate();
+    if (credentialId) {
+      const user = users.find(u => u.biometricCredentialId === credentialId);
+      if (user) {
+        if (!user.isApproved) {
+          setStatus({ type: 'error', message: 'Profile restricted: Awaiting Approval.' });
+          return;
+        }
+        const type = activeAction === 'BIO_SCAN' ? 'CHECK_IN' : (activeAction as AttendanceType);
+        finalizeAttendance(user.id, 1.0, type);
+      } else {
+        setStatus({ type: 'error', message: 'Unknown biometric signature.' });
+      }
+    } else {
+      setStatus({ type: 'idle', message: '' });
+    }
+  };
+
   const handleAttendanceScan = async (data: {image: string, video?: string}) => {
-    if (!activeAction || activeAction === 'REGISTER' || showOverride) return;
-    
-    setStatus({ type: 'loading', message: 'Computing Biometric Vector...' });
-    
+    if (!activeAction || activeAction === 'REGISTER' || activeAction === 'BIO_SCAN' || showOverride) return;
+    setStatus({ type: 'loading', message: 'Matching Neural Profile...' });
     try {
       const result = await recognizeFaceLocal(data.image, users);
-      
       if (result.recognized) {
         const user = users.find(u => u.name === result.name);
         if (user) {
-          // CHECK APPROVAL STATUS
           if (!user.isApproved) {
-            setStatus({ type: 'error', message: `Identity Pending Approval. Contact Admin.` });
+            setStatus({ type: 'error', message: 'Profile restricted: Access Denied.' });
             setTimeout(() => setCameraRetryKey(prev => prev + 1), 2000);
             return;
           }
-
           const todayRecords = attendance.filter(r => r.userId === user.id && isToday(r.timestamp));
           const alreadyCheckedIn = todayRecords.some(r => r.type === 'CHECK_IN');
           const alreadyCheckedOut = todayRecords.some(r => r.type === 'CHECK_OUT');
 
           if (activeAction === 'CHECK_IN' && alreadyCheckedIn) {
-            setStatus({ type: 'warning', message: 'Already checked in today.' });
+            setStatus({ type: 'warning', message: 'Already Checked in' });
+            soundService.playAlreadyCheckedIn();
             return;
           }
-
           if (activeAction === 'CHECK_OUT') {
             if (!alreadyCheckedIn) {
-              setStatus({ type: 'error', message: 'No check-in record for today.' });
+              setStatus({ type: 'error', message: 'No active session found.' });
               return;
             }
             if (alreadyCheckedOut) {
-              setStatus({ type: 'warning', message: 'Already checked out today.' });
+              setStatus({ type: 'warning', message: 'Shift already finalized.' });
               return;
             }
-
             const checkInRecord = todayRecords.find(r => r.type === 'CHECK_IN')!;
             const elapsedHours = (Date.now() - checkInRecord.timestamp) / MS_PER_HOUR;
-
             if (policy.enforceShiftDuration && elapsedHours < policy.requiredHours) {
-              const remaining = (policy.requiredHours - elapsedHours).toFixed(1);
-              setStatus({ 
-                type: 'error', 
-                message: `Shift too short. Remaining: ${remaining}h. PIN Required.` 
-              });
+              setStatus({ type: 'error', message: 'Shift Not Completed 8 hours contact administration' });
+              soundService.playShiftIncomplete();
               setPendingCheckoutData({ userId: user.id, userName: user.name, confidence: result.confidence });
               setShowOverride(true);
-              setOverrideInput('');
-              setOverrideError(null);
               return;
             }
           }
-
+          
+          // Identity verified sound
+          soundService.playSuccess();
           finalizeAttendance(user.id, result.confidence, activeAction as AttendanceType);
         }
       } else {
-        setStatus({ type: 'error', message: result.message || 'Identity Not Found' });
-        setCameraRetryKey(prev => prev + 1);
+        setStatus({ type: 'error', message: 'Identity not verified.' });
+        setTimeout(() => setCameraRetryKey(prev => prev + 1), 1500);
       }
     } catch (err: any) {
-      setStatus({ type: 'error', message: 'Local AI Processing Error' });
-      setCameraRetryKey(prev => prev + 1);
+      setStatus({ type: 'error', message: 'AI Processing Timeout.' });
+      setTimeout(() => setCameraRetryKey(prev => prev + 1), 1500);
     }
   };
 
   const finalizeAttendance = async (userId: string, confidence: number, type: AttendanceType, overrideCode?: string) => {
     const user = users.find(u => u.id === userId);
     if (!user) return;
-
-    setStatus({ type: 'loading', message: 'Verifying Location...' });
+    setStatus({ type: 'loading', message: 'Securing Records...' });
     const location = await new Promise<{ latitude: number, longitude: number } | undefined>((res) => {
       navigator.geolocation.getCurrentPosition(
         (p) => res({ latitude: p.coords.latitude, longitude: p.coords.longitude }),
@@ -147,7 +171,6 @@ const EmployeeTerminal: React.FC = () => {
         { timeout: 3000 }
       );
     });
-
     const newRecord: AttendanceRecord = {
       id: crypto.randomUUID(),
       userId: user.id,
@@ -159,234 +182,213 @@ const EmployeeTerminal: React.FC = () => {
       earlyCheckoutApproved: !!overrideCode,
       overrideCodeUsed: overrideCode
     };
-    
-    setStatus({ type: 'loading', message: 'Syncing Attendance...' });
     const response = await dbService.saveLog(newRecord);
-    
     if (response === true) {
       setAttendance([newRecord, ...attendance]);
-      setStatus({ type: 'success', message: `Identity Confirmed: ${user.name}${overrideCode ? ' (Auth Early)' : ''}` });
+      setStatus({ type: 'success', message: `${type === 'CHECK_IN' ? 'SHIFT STARTED' : 'SHIFT ENDED'}: ${user.name}` });
+      
+      // Finalized "Thank you" sound
+      soundService.playFinalized(user.name);
+      
       setPendingCheckoutData(null);
       setShowOverride(false);
-      setOverrideInput('');
-      setOverrideError(null);
-      setTimeout(() => setActiveAction(null), 3000);
-    } else {
-      setStatus({ type: 'error', message: `Database Sync Error: ${response}` });
-    }
-  };
-
-  const handleOverrideSubmit = async () => {
-    setOverrideError(null);
-    try {
-      const latestPolicy = await dbService.getPolicy();
-      setPolicy(latestPolicy);
-      const dailyPin = dbService.calculateDailyPIN(latestPolicy.dailyBypassSecret);
-      
-      if (overrideInput === dailyPin && pendingCheckoutData) {
-        finalizeAttendance(pendingCheckoutData.userId, pendingCheckoutData.confidence, 'CHECK_OUT', overrideInput);
-      } else {
-        setOverrideError('Invalid Override PIN');
-      }
-    } catch (err) {
-      setOverrideError('Network failed. Try again.');
-    }
-  };
-
-  const handleRegister = async () => {
-    if (!regName.trim() || !regEmployeeId.trim() || !regRole.trim() || !capturedData || !tempDescriptor) {
-      setStatus({ type: 'warning', message: 'All fields and scan are required.' });
-      return;
-    }
-
-    setStatus({ type: 'loading', message: 'Committing Biometrics...' });
-
-    try {
-      const newUser: User = {
-        id: crypto.randomUUID(),
-        employeeId: regEmployeeId,
-        name: regName,
-        role: regRole,
-        photo: capturedData.image,
-        descriptor: tempDescriptor,
-        registeredAt: Date.now(),
-        isApproved: false, // MANDATORY: Needs admin approval
-        registrationStatus: 'PENDING'
-      };
-      
-      const response = await dbService.saveUser(newUser);
-      if (response === true) {
-        setUsers(prev => [...prev, newUser]);
+      setTimeout(() => {
         setActiveAction(null);
-        setCapturedData(null);
-        setTempDescriptor(null);
-        setRegName('');
-        setRegEmployeeId('');
-        setRegRole('');
-        setStatus({ type: 'success', message: 'Request Submitted. Wait for Admin Approval.' });
-      } else {
-        setStatus({ type: 'error', message: `Enrollment Failed: ${response}` });
-      }
-    } catch (err: any) {
-      setStatus({ type: 'error', message: 'Enrollment Exception Occurred.' });
+        setStatus({ type: 'idle', message: '' });
+      }, 3000);
+    } else {
+      setStatus({ type: 'error', message: 'Persistence Synchronisation Error.' });
     }
   };
 
   const onRegisterCapture = async (data: {image: string, video?: string}) => {
-    setStatus({ type: 'loading', message: 'Extracting Neural Features...' });
+    setStatus({ type: 'loading', message: 'Scanning Bio-Matrix...' });
     try {
       const result = await recognizeFaceLocal(data.image, users);
-      
       if (result.recognized) {
-        setStatus({ type: 'error', message: `Identity Conflict: Already enrolled as "${result.name}".` });
+        setStatus({ type: 'error', message: 'Face already registered' });
+        soundService.playAlreadyRegistered();
         setTimeout(() => setCameraRetryKey(prev => prev + 1), 2000);
         return;
       }
-      
       if (result.descriptor) {
         setCapturedData(data);
         setTempDescriptor(result.descriptor);
-        setStatus({ type: 'success', message: 'Neural Features Extracted' });
+        setStatus({ type: 'success', message: 'Neural Vector Extracted.' });
+        soundService.playEnrollment();
       } else {
-        setStatus({ type: 'error', message: result.message || 'Face Not Found. Starting Retake...' });
+        setStatus({ type: 'error', message: 'Move closer to optic sensor.' });
         setTimeout(() => setCameraRetryKey(prev => prev + 1), 1500);
       }
-    } catch (e) {
-      setStatus({ type: 'error', message: 'AI Engine Error. Retrying...' });
-      setTimeout(() => setCameraRetryKey(prev => prev + 1), 1500);
+    } catch (e) { setStatus({ type: 'error', message: 'Neural Engine Error.' }); }
+  };
+
+  const handleRegister = async () => {
+    if (!regName.trim() || !regEmployeeId.trim() || !regRole.trim() || !capturedData || !tempDescriptor) {
+      setStatus({ type: 'warning', message: 'Details missing.' });
+      return;
+    }
+    setStatus({ type: 'loading', message: 'Finalizing Identity...' });
+    const newUser: User = {
+      id: crypto.randomUUID(),
+      employeeId: regEmployeeId,
+      name: regName,
+      role: regRole,
+      photo: capturedData.image,
+      descriptor: tempDescriptor,
+      registeredAt: Date.now(),
+      isApproved: false,
+      registrationStatus: 'PENDING',
+      biometricCredentialId: tempBiometric?.credentialId,
+      biometricPublicKey: tempBiometric?.publicKey
+    };
+    const response = await dbService.saveUser(newUser);
+    if (response === true) {
+      setUsers(prev => [...prev, newUser]);
+      setActiveAction(null);
+      setCapturedData(null);
+      setStatus({ type: 'success', message: 'Enrollment Staged.' });
+      soundService.playFinalized("Enrollment successful");
+      setTimeout(() => setStatus({ type: 'idle', message: '' }), 3000);
+    } else {
+      setStatus({ type: 'error', message: 'Identity Persistence Failure.' });
     }
   };
 
-  if (!aiLoaded) {
-    return (
-      <div className="min-h-screen bg-slate-950 text-white flex items-center justify-center p-4">
-        <div className="max-w-md w-full bg-slate-900 p-12 rounded-[3rem] border border-indigo-500/20 shadow-3xl flex flex-col items-center gap-8">
-           <div className="w-16 h-16 border-4 border-indigo-500 border-t-transparent rounded-full animate-spin" />
-           <div className="text-center space-y-2">
-             <h2 className="text-2xl font-black tracking-tight">Initializing Local AI</h2>
-             <p className="text-slate-400 text-xs font-bold uppercase tracking-widest">Loading Neural Weights</p>
-           </div>
-        </div>
-      </div>
-    );
-  }
-
   return (
-    <div className="min-h-screen bg-slate-900 text-white flex flex-col items-center justify-center p-6 md:p-12 relative overflow-hidden">
-      <div className="absolute top-0 left-1/2 -translate-x-1/2 w-[1000px] h-[600px] bg-indigo-500/10 blur-[120px] rounded-full pointer-events-none" />
+    <div className="min-h-screen bg-[#020617] text-white flex flex-col items-center justify-center px-4 py-6 relative overflow-hidden font-sans">
+      {/* HUD Backgrounds */}
+      <div className="absolute top-[-5%] right-[-5%] w-[50%] h-[50%] bg-indigo-600/10 blur-[120px] rounded-full animate-pulse-slow pointer-events-none" />
+      <div className="absolute bottom-[-5%] left-[-5%] w-[50%] h-[50%] bg-emerald-600/10 blur-[120px] rounded-full animate-pulse-slow pointer-events-none" />
 
       {showOverride && (
-        <div className="fixed inset-0 bg-black/90 backdrop-blur-md z-[100] flex items-center justify-center p-6">
-           <div className="bg-slate-900 border border-indigo-500/30 p-10 rounded-[3rem] w-full max-w-sm text-center space-y-8 shadow-3xl animate-in fade-in zoom-in-95">
-              <div className="w-16 h-16 bg-red-600/20 rounded-2xl flex items-center justify-center mx-auto border border-red-500/30">
-                <svg className="h-8 w-8 text-red-500" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 15v2m-6 4h12a2 2 0 002-2v-6a2 2 0 00-2-2H6a2 2 0 00-2 2v6a2 2 0 002 2zm10-10V7a4 4 0 00-8 0v4h8z" /></svg>
+        <div className="fixed inset-0 bg-black/90 backdrop-blur-2xl z-[100] flex items-center justify-center p-4 animate-in fade-in duration-300">
+           <div className="glass neon-border-indigo p-6 rounded-3xl w-full max-w-xs text-center space-y-4 shadow-2xl">
+              <div className="space-y-1">
+                <h3 className="text-lg font-black italic tracking-tight">Security Bypass</h3>
+                <p className="text-slate-400 text-[6px] font-black uppercase tracking-[0.4em]">ADMIN PIN REQUIRED</p>
               </div>
-              <div className="space-y-2">
-                <h3 className="text-2xl font-black tracking-tight">Override for {pendingCheckoutData?.userName}</h3>
-                <p className="text-slate-400 text-xs font-bold uppercase tracking-widest">Authorized Early Departure PIN</p>
-              </div>
-              
-              <div className="space-y-4">
-                <input 
-                  type="text" 
-                  maxLength={4} 
-                  autoFocus
-                  inputMode="numeric"
-                  value={overrideInput} 
-                  onChange={e => { setOverrideInput(e.target.value.replace(/\D/g,'')); setOverrideError(null); }} 
-                  placeholder="0000" 
-                  className={`w-full bg-black border ${overrideError ? 'border-red-500' : 'border-indigo-500/20'} px-6 py-5 rounded-2xl font-black text-4xl text-center text-white outline-none focus:border-indigo-500 transition-colors`} 
-                />
-                {overrideError && (
-                  <p className="text-red-400 text-[10px] font-black uppercase tracking-widest animate-pulse">{overrideError}</p>
-                )}
-              </div>
-
-              <div className="flex gap-4">
-                <button onClick={() => { setShowOverride(false); setPendingCheckoutData(null); setStatus({ type: 'idle', message: '' }); }} className="flex-1 py-4 bg-slate-800 text-slate-400 rounded-xl font-black text-xs uppercase tracking-widest">Cancel</button>
-                <button onClick={handleOverrideSubmit} className="flex-1 py-4 bg-indigo-600 text-white rounded-xl font-black text-xs uppercase tracking-widest hover:bg-indigo-700 active:scale-95 transition-all">Submit</button>
+              <input type="password" maxLength={4} value={overrideInput} onChange={e => setOverrideInput(e.target.value)} className="w-full bg-black/60 border border-white/10 px-4 py-4 rounded-xl font-mono text-3xl text-center text-white outline-none focus:border-rose-500/50" placeholder="••••" />
+              <div className="grid grid-cols-2 gap-2">
+                <button onClick={() => setShowOverride(false)} className="py-3 bg-white/5 text-slate-400 rounded-xl font-black text-[8px] uppercase tracking-widest">Abort</button>
+                <button onClick={() => {
+                  const dailyPin = dbService.calculateDailyPIN(policy.dailyBypassSecret);
+                  if (overrideInput === dailyPin && pendingCheckoutData) {
+                    finalizeAttendance(pendingCheckoutData.userId, pendingCheckoutData.confidence, 'CHECK_OUT', overrideInput);
+                  } else {
+                    setOverrideError("DENIED");
+                    soundService.playError();
+                    setTimeout(() => setOverrideError(null), 2000);
+                  }
+                }} className="py-3 bg-rose-600 text-white rounded-xl font-black text-[8px] uppercase tracking-widest shadow-lg shadow-rose-600/20">Verify</button>
               </div>
            </div>
         </div>
       )}
 
-      <div className="max-w-2xl w-full space-y-8 relative z-10">
-        <header className="text-center space-y-3">
-          <div className="bg-indigo-600 w-20 h-20 rounded-3xl flex items-center justify-center mx-auto shadow-2xl mb-6 border border-white/10 ring-8 ring-indigo-500/5">
-            <svg className="h-10 w-10 text-white" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 11c0 3.517-1.009 6.799-2.753 9.571m-3.44-2.04l.054-.09A13.916 13.916 0 008 11a4 4 0 118 0c0 1.017-.07 2.019-.203 3" /></svg>
+      <div className="w-full max-w-md flex flex-col items-center justify-center flex-1 space-y-8 relative z-10">
+        <header className="text-center space-y-3 flex flex-col items-center animate-in fade-in duration-1000">
+          <div className="inline-flex items-center gap-2 bg-white/[0.04] backdrop-blur-2xl px-3 py-1 rounded-full border border-white/10 shadow-sm">
+             <div className="relative flex h-1.5 w-1.5">
+               <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75"></span>
+               <span className="relative inline-flex rounded-full h-1.5 w-1.5 bg-emerald-500"></span>
+             </div>
+             <span className="text-[8px] font-black uppercase tracking-[0.3em] text-emerald-400/90">Node Active</span>
           </div>
-          <h1 className="text-5xl font-black tracking-tighter italic">VisionCheck</h1>
-          <p className="text-slate-400 font-bold uppercase text-[10px] tracking-[0.4em]">Edge Computing • {policy.enforceShiftDuration ? 'Duration Policy Active' : 'Flexible Access'}</p>
+          
+          <div className="relative group">
+            <h1 className="text-5xl md:text-6xl lg:text-7xl font-black tracking-tighter italic leading-[0.8] flex flex-col items-center select-none">
+              <span className="text-white drop-shadow-lg">Vision</span>
+              <span className="bg-gradient-to-r from-blue-500 via-cyan-400 to-emerald-400 bg-clip-text text-transparent">Check</span>
+            </h1>
+          </div>
+          
+          <div className="flex items-center justify-center gap-4 w-full px-8">
+            <div className="h-[1px] flex-1 bg-gradient-to-r from-transparent to-white/10" />
+            <p className="text-slate-500 font-bold uppercase text-[7px] md:text-[8px] tracking-[0.4em] whitespace-nowrap opacity-50">Personnel Neural Gateway</p>
+            <div className="h-[1px] flex-1 bg-gradient-to-l from-transparent to-white/10" />
+          </div>
         </header>
 
         {!activeAction ? (
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-6 animate-in fade-in slide-in-from-bottom-8">
-            <button onClick={() => setActiveAction('CHECK_IN')} className="group p-8 bg-indigo-600 rounded-[2.5rem] hover:scale-105 transition-all flex flex-col items-center gap-4 border border-indigo-500 shadow-xl shadow-indigo-600/20">
-              <svg className="h-12 w-12" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M11 16l-4-4m0 0l4-4m-4 4h14" /></svg>
-              <span className="font-black uppercase tracking-widest text-[11px]">Check-In</span>
-            </button>
-            <button onClick={() => setActiveAction('CHECK_OUT')} className="group p-8 bg-emerald-600 rounded-[2.5rem] hover:scale-105 transition-all flex flex-col items-center gap-4 border border-emerald-500 shadow-xl shadow-emerald-600/20">
-              <svg className="h-12 w-12" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M17 16l4-4m0 0l-4-4m4 4H7" /></svg>
-              <span className="font-black uppercase tracking-widest text-[11px]">Check-Out</span>
-            </button>
-            <button onClick={() => { setActiveAction('REGISTER'); setCameraRetryKey(k => k + 1); }} className="group p-8 bg-slate-800 rounded-[2.5rem] hover:scale-105 transition-all border border-slate-700 flex flex-col items-center gap-4">
-              <svg className="h-12 w-12 text-slate-400 group-hover:text-white" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 4v16m8-8H4" /></svg>
-              <span className="font-black uppercase tracking-widest text-[11px]">New Profile</span>
-            </button>
+          <div className="w-full flex flex-col items-center gap-6 animate-in slide-in-from-bottom-8 duration-700">
+            <div className="grid grid-cols-2 gap-4 w-full">
+              <button onClick={() => setActiveAction('CHECK_IN')} className="group relative aspect-square bg-[#4f46e5] rounded-[2.5rem] transition-all flex flex-col items-center justify-center gap-4 border border-white/10 shadow-lg hover:scale-[1.03] active:scale-[0.98] overflow-hidden">
+                 <div className="w-12 h-12 bg-white/10 backdrop-blur-xl rounded-2xl flex items-center justify-center border border-white/20">
+                   <svg className="h-6 w-6 text-white" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={3}><path strokeLinecap="round" strokeLinejoin="round" d="M10 19l-7-7m0 0l7-7m-7 7h18" /></svg>
+                 </div>
+                 <p className="font-black uppercase tracking-[0.15em] text-white text-[10px] md:text-xs leading-tight">Shift<br/>In</p>
+              </button>
+
+              <button onClick={() => setActiveAction('CHECK_OUT')} className="group relative aspect-square bg-[#e11d48] rounded-[2.5rem] transition-all flex flex-col items-center justify-center gap-4 border border-white/10 shadow-lg hover:scale-[1.03] active:scale-[0.98] overflow-hidden">
+                 <div className="w-12 h-12 bg-white/10 backdrop-blur-xl rounded-2xl flex items-center justify-center border border-white/20">
+                   <svg className="h-6 w-6 text-white" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={3}><path strokeLinecap="round" strokeLinejoin="round" d="M14 5l7 7m0 0l-7 7m7-7H3" /></svg>
+                 </div>
+                 <p className="font-black uppercase tracking-[0.15em] text-white text-[10px] md:text-xs leading-tight">Shift<br/>Out</p>
+              </button>
+            </div>
+
+            <div className="grid grid-cols-2 gap-3 w-full">
+              <button onClick={() => { setActiveAction('BIO_SCAN'); handleBiometricAuth(); }} className="glass py-3 px-4 rounded-2xl flex items-center justify-center gap-3 group transition-all hover:bg-emerald-500/10 border border-white/5">
+                <div className="w-8 h-8 bg-black/40 rounded-xl flex items-center justify-center border border-emerald-500/20 group-hover:bg-emerald-500 transition-all text-emerald-500 group-hover:text-white"><svg className="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2.5}><path strokeLinecap="round" strokeLinejoin="round" d="M12 11c0 3.517-1.009 6.799-2.753 9.571m-3.44-2.04l.054-.09A13.916 13.916 0 008 11a4 4 0 118 0c0 1.017-.07 2.019-.203 3" /></svg></div>
+                <span className="font-black uppercase tracking-[0.1em] text-[9px] text-slate-400 group-hover:text-white">Bio-Auth</span>
+              </button>
+              
+              <button onClick={() => { setActiveAction('REGISTER'); setCameraRetryKey(k => k + 1); }} className="glass py-3 px-4 rounded-2xl flex items-center justify-center gap-3 group transition-all hover:bg-white/5 border border-white/5">
+                <div className="w-8 h-8 bg-white/[0.02] rounded-xl flex items-center justify-center border border-white/10 group-hover:bg-white transition-all text-slate-500 group-hover:text-black"><svg className="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={3}><path strokeLinecap="round" strokeLinejoin="round" d="M12 4v16m8-8H4" /></svg></div>
+                <span className="font-black uppercase tracking-[0.1em] text-[9px] text-slate-400 group-hover:text-white">Enroll</span>
+              </button>
+            </div>
           </div>
         ) : (
-          <div className="space-y-6">
+          <div className="w-full flex flex-col items-center space-y-6 animate-in fade-in zoom-in-95 duration-700">
             {activeAction === 'REGISTER' && capturedData ? (
-              <div className="bg-slate-800 p-8 md:p-10 rounded-[3rem] border border-slate-700 space-y-6 shadow-3xl animate-in zoom-in-95">
-                 <div className="flex items-center gap-6">
-                   <img src={capturedData.image} className="w-20 h-20 md:w-24 md:h-24 rounded-3xl object-cover ring-4 ring-indigo-500/30" />
-                   <div>
-                     <h3 className="font-black text-xl md:text-2xl text-white">Neural Map Ready</h3>
-                     <p className="text-[10px] text-emerald-400 font-bold uppercase tracking-widest">Vector Data Extracted</p>
+              <div className="w-full glass p-6 rounded-3xl space-y-6 shadow-2xl relative overflow-hidden border border-white/10 max-w-[340px]">
+                 <div className="absolute top-0 left-0 w-full h-1 bg-gradient-to-r from-indigo-500 via-cyan-400 to-emerald-500" />
+                 <div className="flex items-center gap-4">
+                    <img src={capturedData.image} className="w-16 h-16 rounded-2xl object-cover ring-2 ring-indigo-500/10" />
+                    <h3 className="font-black text-lg italic tracking-tight text-white leading-tight">Neural Image<br/>Staged</h3>
+                 </div>
+                 <div className="space-y-3">
+                   <input value={regName} onChange={e => setRegName(e.target.value)} placeholder="Full Name" className="w-full bg-black/40 border border-white/10 px-4 py-3 rounded-xl font-bold text-xs text-white outline-none focus:border-indigo-500/50" />
+                   <div className="grid grid-cols-2 gap-3">
+                     <input value={regEmployeeId} onChange={e => setRegEmployeeId(e.target.value)} placeholder="ID" className="w-full bg-black/40 border border-white/10 px-4 py-3 rounded-xl font-mono font-bold text-xs text-white outline-none focus:border-indigo-500/50" />
+                     <input value={regRole} onChange={e => setRegRole(e.target.value)} placeholder="Dept" className="w-full bg-black/40 border border-white/10 px-4 py-3 rounded-xl font-bold text-xs text-white outline-none focus:border-indigo-500/50" />
                    </div>
                  </div>
-                 <div className="space-y-4">
-                   <input value={regName} onChange={e => setRegName(e.target.value)} placeholder="Name" className="w-full bg-slate-950 border border-slate-700 px-6 py-4 rounded-2xl font-bold text-white outline-none focus:border-indigo-500" />
-                   <input value={regEmployeeId} onChange={e => setRegEmployeeId(e.target.value)} placeholder="ID" className="w-full bg-slate-950 border border-slate-700 px-6 py-4 rounded-2xl font-bold text-white outline-none focus:border-indigo-500" />
-                   <input value={regRole} onChange={e => setRegRole(e.target.value)} placeholder="Dept" className="w-full bg-slate-950 border border-slate-700 px-6 py-4 rounded-2xl font-bold text-white outline-none focus:border-indigo-500" />
+                 <div className="flex flex-col gap-2 pt-2">
+                   <button onClick={handleRegister} className="w-full py-4 bg-indigo-600 text-white rounded-xl font-black text-[9px] uppercase tracking-[0.3em] shadow-md active:scale-[0.98] transition-all">Submit</button>
+                   <button onClick={() => { setCapturedData(null); setActiveAction(null); setStatus({ type: 'idle', message: '' }); }} className="text-slate-600 text-[8px] font-black uppercase tracking-[0.4em] hover:text-white transition-all text-center">Discard</button>
                  </div>
-                 <button onClick={handleRegister} disabled={status.type === 'loading'} className="w-full py-5 bg-indigo-600 text-white rounded-2xl font-black text-lg hover:bg-indigo-700 disabled:opacity-50">Request Enrollment</button>
-                 <button onClick={() => { setCapturedData(null); setTempDescriptor(null); setCameraRetryKey(k => k + 1); setStatus({ type: 'idle', message: '' }); }} className="w-full text-[10px] text-slate-500 uppercase font-black tracking-widest hover:text-white transition-colors">Retake Scan</button>
               </div>
             ) : (
-              <div className="bg-slate-800 p-8 rounded-[3rem] border border-slate-700 overflow-hidden relative shadow-3xl">
-                <div className="flex justify-between items-center mb-6 px-4">
-                  <h2 className="text-[11px] font-black uppercase tracking-[0.3em] text-indigo-400">{activeAction} Scanning</h2>
-                  <button onClick={() => { setActiveAction(null); setStatus({ type: 'idle', message: '' }); }} className="text-slate-500 hover:text-white p-2"><svg className="h-6 w-6" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" /></svg></button>
+              <div className="w-full flex flex-col items-center">
+                <div className="w-full flex justify-between items-center mb-4 px-2">
+                  <div className="flex items-center gap-2">
+                    <div className={`w-1.5 h-1.5 rounded-full animate-pulse ${activeAction === 'CHECK_IN' ? 'bg-indigo-400' : 'bg-rose-400'}`} />
+                    <h2 className={`text-[9px] font-black uppercase tracking-[0.4em] ${activeAction === 'CHECK_IN' ? 'text-indigo-400' : 'text-rose-400'}`}>{activeAction} ACTIVE</h2>
+                  </div>
+                  <button onClick={() => { setActiveAction(null); setStatus({ type: 'idle', message: '' }); }} className="text-slate-500 hover:text-white transition-all bg-white/[0.05] p-1.5 rounded-xl">
+                    <svg className="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={3}><path strokeLinecap="round" strokeLinejoin="round" d="M6 18L18 6M6 6l12 12" /></svg>
+                  </button>
                 </div>
-                {!showOverride && (
-                   <Camera 
+                <div className="w-full flex justify-center">
+                  <Camera 
                     key={cameraRetryKey} 
                     onCapture={activeAction === 'REGISTER' ? onRegisterCapture : handleAttendanceScan} 
                     isRegistering={activeAction === 'REGISTER'} 
+                    compact={true}
+                    status={status}
                   />
-                )}
-              </div>
-            )}
-            
-            {status.type !== 'idle' && (
-              <div className={`p-5 rounded-3xl text-center border-2 shadow-lg animate-in slide-in-from-top-4 flex items-center justify-center gap-3 transition-all ${
-                status.type === 'success' ? 'bg-emerald-500/10 border-emerald-500/20 text-emerald-400' : 
-                status.type === 'error' ? 'bg-red-500/10 border-red-500/20 text-red-400' : 
-                status.type === 'warning' ? 'bg-amber-500/10 border-amber-500/20 text-amber-400' :
-                'bg-indigo-500/10 border-indigo-500/20 text-indigo-400'
-              }`}>
-                {status.type === 'loading' && <div className="w-4 h-4 border-2 border-current border-t-transparent rounded-full animate-spin" />}
-                <p className="font-black text-xs uppercase tracking-[0.2em]">{status.message}</p>
+                </div>
               </div>
             )}
           </div>
         )}
       </div>
 
-      <footer className="mt-16 text-slate-600 font-bold text-[10px] uppercase tracking-[0.5em] text-center opacity-50 flex flex-col gap-2">
-        <span>VisionCheck AI • High Security Terminal</span>
-        <span className="text-[8px] text-slate-500 tracking-[0.2em]">Edge Biometrics • Approval Required</span>
+      <footer className="mt-8 text-center pointer-events-none opacity-40">
+         <p className="text-[7px] font-black uppercase tracking-[1em] text-slate-600 select-none">PKR SECURE LINK</p>
       </footer>
     </div>
   );

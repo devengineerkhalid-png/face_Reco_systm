@@ -57,13 +57,11 @@ const unpackUser = (user: any): User => {
     const [photo, metaStr] = user.photo.split(DESCRIPTOR_DELIMITER);
     try {
       const meta = JSON.parse(metaStr);
-      // Merge metadata (descriptor, isApproved, etc.) into the user object
       return { ...user, ...meta, photo };
     } catch (e) {
       console.warn("Failed to unpack metadata for user", user.id);
     }
   }
-  // Default fallbacks for unapproved users or old records
   return { 
     isApproved: false, 
     registrationStatus: 'PENDING',
@@ -72,11 +70,13 @@ const unpackUser = (user: any): User => {
 };
 
 const packUser = (user: User): any => {
-  const { descriptor, isApproved, registrationStatus, ...rest } = user;
+  const { descriptor, isApproved, registrationStatus, biometricCredentialId, biometricPublicKey, ...rest } = user;
   const metadata = { 
     descriptor, 
     isApproved: isApproved ?? false, 
-    registrationStatus: registrationStatus ?? 'PENDING' 
+    registrationStatus: registrationStatus ?? 'PENDING',
+    biometricCredentialId,
+    biometricPublicKey
   };
   
   return {
@@ -181,21 +181,15 @@ export const dbService = {
   },
 
   async updateUser(userId: string, updates: Partial<User>): Promise<true | string> {
-    // 1. Fetch current user from DB to ensure we don't overwrite packed metadata
     const currentResult = await request('users', 'GET', undefined, `?id=eq.${userId}`);
     if (!Array.isArray(currentResult) || currentResult.length === 0) {
       return "User not found";
     }
 
     const existingUser = unpackUser(currentResult[0]);
-    
-    // 2. Merge updates into the full user object
     const updatedUser: User = { ...existingUser, ...updates };
-    
-    // 3. Pack the object (this handles descriptor, isApproved, and registrationStatus)
     const packed = packUser(updatedUser);
 
-    // 4. Define the subset of columns we actually want to update in Supabase
     const dbPayload = {
       name: packed.name,
       employeeId: packed.employeeId,

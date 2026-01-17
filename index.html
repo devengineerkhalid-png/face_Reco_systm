@@ -4,21 +4,77 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>VisionCheck AI Attendance</title>
+    <title>VisionCheck | AI Personnel Intelligence</title>
     <script src="https://cdn.tailwindcss.com"></script>
+    <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@200;300;400;500;600;700;800&family=JetBrains+Mono:wght@400;700&display=swap" rel="stylesheet">
     <script>
-      // Non-destructive shim for process.env
+      tailwind.config = {
+        theme: {
+          extend: {
+            fontFamily: {
+              sans: ['Plus Jakarta Sans', 'sans-serif'],
+              mono: ['JetBrains Mono', 'monospace'],
+            },
+            animation: {
+              'pulse-slow': 'pulse 4s cubic-bezier(0.4, 0, 0.6, 1) infinite',
+              'float': 'float 6s ease-in-out infinite',
+              'scan-fast': 'scan 1.5s linear infinite',
+              'spin-slow': 'spin 8s linear infinite',
+              'glow': 'glow 2s ease-in-out infinite alternate',
+            },
+            keyframes: {
+              float: {
+                '0%, 100%': { transform: 'translateY(0)' },
+                '50%': { transform: 'translateY(-20px)' },
+              },
+              glow: {
+                'from': { 'box-shadow': '0 0 10px -10px #6366f1' },
+                'to': { 'box-shadow': '0 0 20px 5px #6366f1' },
+              }
+            }
+          }
+        }
+      }
+    </script>
+    <style>
+      body {
+        margin: 0;
+        -webkit-font-smoothing: antialiased;
+        -moz-osx-font-smoothing: grayscale;
+        background-color: #020617;
+      }
+      ::-webkit-scrollbar {
+        width: 8px;
+      }
+      ::-webkit-scrollbar-track {
+        background: transparent;
+      }
+      ::-webkit-scrollbar-thumb {
+        background: rgba(255, 255, 255, 0.1);
+        border-radius: 10px;
+      }
+      ::-webkit-scrollbar-thumb:hover {
+        background: rgba(255, 255, 255, 0.2);
+      }
+      .glass {
+        background: rgba(255, 255, 255, 0.03);
+        backdrop-filter: blur(20px);
+        -webkit-backdrop-filter: blur(20px);
+        border: 1px solid rgba(255, 255, 255, 0.05);
+      }
+      .neon-border-indigo { border-color: rgba(99, 102, 241, 0.5); box-shadow: 0 0 15px rgba(99, 102, 241, 0.2); }
+      .neon-text-cyan { color: #22d3ee; text-shadow: 0 0 10px rgba(34, 211, 238, 0.5); }
+      .neon-text-pink { color: #f472b6; text-shadow: 0 0 10px rgba(244, 114, 182, 0.5); }
+    </style>
+    <script>
       window.process = window.process || { env: {} };
       window.process.env = window.process.env || {};
-      
-      // Default Supabase configuration if not provided by environment
       if (!window.process.env.SUPABASE_URL) {
         window.process.env.SUPABASE_URL = "https://rdxprqbpmqfoiewvizbq.supabase.co";
       }
       if (!window.process.env.SUPABASE_ANON_KEY) {
         window.process.env.SUPABASE_ANON_KEY = "sb_publishable_JktQyKPJ-xJw3rC-qz5szQ_2mhLizSX";
       }
-      // Note: API_KEY is intentionally left alone to be picked up from the environment injection
     </script>
     <script type="importmap">
 {
@@ -35,7 +91,7 @@
 }
 </script>
   </head>
-  <body class="bg-slate-900">
+  <body class="bg-[#020617] font-sans selection:bg-indigo-500/30 text-slate-200">
     <div id="root"></div>
     <script type="module" src="/index.tsx"></script>
   </body>

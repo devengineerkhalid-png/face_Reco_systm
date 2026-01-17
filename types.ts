@@ -9,6 +9,8 @@ export interface User {
   registeredAt: number;
   isApproved: boolean; // For admin approval workflow
   registrationStatus?: 'PENDING' | 'APPROVED' | 'REJECTED';
+  biometricCredentialId?: string; // WebAuthn Credential ID
+  biometricPublicKey?: string;   // WebAuthn Public Key
 }
 
 export type AttendanceType = 'CHECK_IN' | 'CHECK_OUT';
