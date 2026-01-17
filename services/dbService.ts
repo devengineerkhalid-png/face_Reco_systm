@@ -2,13 +2,13 @@
 import { User, AttendanceRecord } from "../types";
 
 const getEnv = (key: string, defaultValue: string = ''): string => {
-  if (typeof process === 'undefined' || !process.env) return defaultValue;
+  if (typeof (window as any).process === 'undefined' || !(window as any).process.env) return defaultValue;
   
   const value = 
-    process.env[key] || 
-    process.env[`NEXT_PUBLIC_${key}`] ||
-    process.env[`${key.replace('ANON_KEY', 'PUBLISHABLE_KEY')}`] ||
-    process.env[`NEXT_PUBLIC_${key.replace('ANON_KEY', 'PUBLISHABLE_KEY')}`];
+    (window as any).process.env[key] || 
+    (window as any).process.env[`NEXT_PUBLIC_${key}`] ||
+    (window as any).process.env[`${key.replace('ANON_KEY', 'PUBLISHABLE_KEY')}`] ||
+    (window as any).process.env[`NEXT_PUBLIC_${key.replace('ANON_KEY', 'PUBLISHABLE_KEY')}`];
     
   if (!value || value === 'undefined' || value === 'null') return defaultValue;
   return value;
@@ -38,7 +38,7 @@ const request = async (table: string, method: string = 'GET', body?: any, query:
     });
 
     if (!response.ok) {
-      const err = await response.json().catch(() => ({ message: 'API Error' }));
+      const err = await response.json().catch(() => ({ message: 'API Rejection' }));
       return { error: 'supabase-error', details: err };
     }
 
@@ -53,22 +53,28 @@ export const dbService = {
   async getUsers(): Promise<User[] | { error: string }> {
     const result = await request('users', 'GET', undefined, '?order=name.asc');
     if (result?.error) return result;
-    return result || [];
+    return Array.isArray(result) ? result : [];
   },
 
-  async saveUser(user: User): Promise<boolean> {
+  async saveUser(user: User): Promise<true | string> {
     const result = await request('users', 'POST', user);
-    return Array.isArray(result) && result.length > 0;
+    if (result?.error) {
+      return result.details?.message || result.error;
+    }
+    return Array.isArray(result) && result.length > 0 ? true : "Failed to insert user.";
   },
 
   async getLogs(): Promise<AttendanceRecord[] | { error: string }> {
     const result = await request('attendance', 'GET', undefined, '?order=timestamp.desc&limit=200');
     if (result?.error) return result;
-    return result || [];
+    return Array.isArray(result) ? result : [];
   },
 
-  async saveLog(log: AttendanceRecord): Promise<boolean> {
+  async saveLog(log: AttendanceRecord): Promise<true | string> {
     const result = await request('attendance', 'POST', log);
-    return Array.isArray(result) && result.length > 0;
+    if (result?.error) {
+      return result.details?.message || result.error;
+    }
+    return Array.isArray(result) && result.length > 0 ? true : "Failed to insert log.";
   }
 };

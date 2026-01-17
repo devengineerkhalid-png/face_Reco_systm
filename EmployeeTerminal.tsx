@@ -23,8 +23,8 @@ const EmployeeTerminal: React.FC = () => {
   }, []);
 
   const loadData = async () => {
-    const url = process.env.SUPABASE_URL || '';
-    const key = process.env.SUPABASE_ANON_KEY || '';
+    const url = (window as any).process?.env?.SUPABASE_URL || '';
+    const key = (window as any).process?.env?.SUPABASE_ANON_KEY || '';
 
     if (!url || url === 'undefined' || !url.startsWith('https://') || !key || key === 'undefined') {
       setDbState('ERROR_CONFIG');
@@ -32,13 +32,11 @@ const EmployeeTerminal: React.FC = () => {
     }
 
     try {
-      const fetchedUsers = await dbService.getUsers();
-      if (Array.isArray(fetchedUsers)) {
-        setUsers(fetchedUsers);
-        const fetchedLogs = await dbService.getLogs();
-        if (Array.isArray(fetchedLogs)) {
-          setAttendance(fetchedLogs);
-        }
+      const result = await dbService.getUsers();
+      if (Array.isArray(result)) {
+        setUsers(result);
+        const logs = await dbService.getLogs();
+        if (Array.isArray(logs)) setAttendance(logs);
         setDbState('CONNECTED');
       } else {
         setDbState('ERROR_CONFIG');
@@ -97,12 +95,15 @@ const EmployeeTerminal: React.FC = () => {
           };
           
           setStatus({ type: 'loading', message: 'Syncing Attendance...' });
-          const saved = await dbService.saveLog(newRecord);
-          if (!saved) throw new Error("DB_REJECTED");
-
-          setAttendance([newRecord, ...attendance]);
-          setStatus({ type: 'success', message: `Confirmed: ${user.name}` });
-          setTimeout(() => setActiveAction(null), 3000);
+          const response = await dbService.saveLog(newRecord);
+          
+          if (response === true) {
+            setAttendance([newRecord, ...attendance]);
+            setStatus({ type: 'success', message: `Confirmed: ${user.name}` });
+            setTimeout(() => setActiveAction(null), 3000);
+          } else {
+            setStatus({ type: 'error', message: typeof response === 'string' ? response : 'Save failed.' });
+          }
         }
       } else {
         setStatus({ type: 'error', message: 'Identity not recognized.' });
@@ -126,14 +127,14 @@ const EmployeeTerminal: React.FC = () => {
     };
     
     try {
-      const success = await dbService.saveUser(newUser);
-      if (success) {
+      const response = await dbService.saveUser(newUser);
+      if (response === true) {
         setUsers(prev => [...prev, newUser]);
         setActiveAction(null);
         setCapturedPhoto(null);
         setStatus({ type: 'success', message: `Welcome, ${newUser.name}` });
       } else {
-        setStatus({ type: 'error', message: 'Registration Failed. Schema Mismatch.' });
+        setStatus({ type: 'error', message: typeof response === 'string' ? response : 'Registration failed.' });
       }
     } catch (err) {
       setStatus({ type: 'error', message: 'Network Failure. Verify Keys.' });
@@ -149,15 +150,15 @@ const EmployeeTerminal: React.FC = () => {
               <svg className="h-10 w-10 text-emerald-500" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M5 12h14M5 12l4-4m-4 4l4 4" /></svg>
             </div>
             <div>
-              <h2 className="text-3xl font-black tracking-tight">Setup Supabase Backend</h2>
-              <p className="text-slate-400 font-medium text-sm">Follow these steps to activate the biometric terminal.</p>
+              <h2 className="text-3xl font-black tracking-tight">Database Required</h2>
+              <p className="text-slate-400 font-medium text-sm">Please run the following SQL in your Supabase SQL Editor.</p>
             </div>
           </div>
 
           <div className="bg-black/60 rounded-[2rem] border border-white/5 overflow-hidden">
             <div className="bg-white/5 px-6 py-3 border-b border-white/5 flex items-center justify-between">
-              <span className="text-[10px] font-black text-slate-500 uppercase tracking-widest">SQL Editor Instructions</span>
-              <span className="text-[10px] font-bold text-emerald-500">Copy & Run in Supabase</span>
+              <span className="text-[10px] font-black text-slate-500 uppercase tracking-widest">Setup script</span>
+              <span className="text-[10px] font-bold text-emerald-500">Copy & Paste</span>
             </div>
             <pre className="p-6 text-[10px] font-mono text-emerald-400/80 overflow-x-auto">
 {`create table users (
@@ -177,21 +178,25 @@ create table attendance (
   confidence float,
   type text,
   location jsonb
-);`}
+);
+
+-- IMPORTANT: Disable RLS for easy testing
+alter table users disable row level security;
+alter table attendance disable row level security;`}
             </pre>
           </div>
 
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
             <button onClick={() => window.location.reload()} className="py-5 bg-white text-black font-black rounded-2xl hover:bg-slate-200 transition-all shadow-xl active:scale-95">
-              Retry Connection
+              Verify Connection
             </button>
             <button onClick={() => window.history.pushState({}, '', '/gatekeeper')} className="py-5 bg-slate-800 text-white font-black rounded-2xl border border-white/10 hover:bg-slate-700 transition-all active:scale-95">
-              Go to Admin Dashboard
+              Admin Portal
             </button>
           </div>
 
           <p className="text-[10px] text-center text-slate-500 font-bold uppercase tracking-widest">
-            Shortcut: <kbd className="bg-slate-800 px-2 py-1 rounded text-white">Ctrl + Shift + A</kbd> to toggle views
+            Identity verification powered by Gemini 3 Flash
           </p>
         </div>
       </div>
