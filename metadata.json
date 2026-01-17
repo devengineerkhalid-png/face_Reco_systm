@@ -1,0 +1,8 @@
+{
+  "name": "VisionCheck AI Attendance Pro",
+  "description": "Advanced AI face recognition with location tracking, single check-in/out enforcement, and duplicate registration prevention.",
+  "requestFramePermissions": [
+    "camera",
+    "geolocation"
+  ]
+}
