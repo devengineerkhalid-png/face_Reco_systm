@@ -5,6 +5,7 @@ export interface User {
   name: string;
   role: string;
   photo: string; // Base64 string
+  descriptor?: number[]; // 128-float vector for local matching
   registeredAt: number;
 }
 
@@ -29,6 +30,7 @@ export interface RecognitionResult {
   confidence: number;
   wearingMask: boolean;
   message?: string;
+  descriptor?: number[];
 }
 
 export enum AppView {
