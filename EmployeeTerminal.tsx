@@ -4,6 +4,7 @@ import Camera from './components/Camera';
 import { recognizeFaceLocal, initModels } from './services/faceRecognitionService';
 import { dbService } from './services/dbService';
 import { soundService } from './services/soundService';
+import { LocationIcon, SecurityIcon, CheckIcon } from './components/Icons';
 
 const MS_PER_HOUR = 60 * 60 * 1000;
 
@@ -94,7 +95,7 @@ const EmployeeTerminal: React.FC = () => {
       navigator.geolocation.getCurrentPosition(
         (position) => {
           setLocationPermission('GRANTED');
-          setStatus({ type: 'success', message: 'Location Access Granted ✓' });
+          setStatus({ type: 'success', message: 'Location Access Granted' });
           resolve({ latitude: position.coords.latitude, longitude: position.coords.longitude });
         },
         (error) => {
@@ -302,8 +303,8 @@ const EmployeeTerminal: React.FC = () => {
       {showLocationPrompt && (
         <div className="fixed inset-0 bg-black/90 backdrop-blur-2xl z-[100] flex items-center justify-center p-4 animate-in fade-in duration-300">
            <div className="glass neon-border-emerald p-8 rounded-3xl w-full max-w-xs text-center space-y-6 shadow-2xl">
-              <div className="space-y-3">
-                <div className="text-4xl">📍</div>
+              <div className="space-y-3 flex flex-col items-center">
+                <LocationIcon size="xl" className="text-emerald-400" />
                 <h3 className="text-xl font-black italic tracking-tight">Location Verification</h3>
                 <p className="text-slate-400 text-[9px] font-black uppercase tracking-[0.4em]">GEOLOCATION SECURITY REQUIRED</p>
               </div>
@@ -390,8 +391,8 @@ const EmployeeTerminal: React.FC = () => {
                  </div>
               </div>
             ) : locationPermission !== 'GRANTED' && (activeAction === 'CHECK_IN' || activeAction === 'CHECK_OUT') ? (
-              <div className="text-center space-y-6 animate-in fade-in duration-500">
-                <div className="text-6xl">📍</div>
+              <div className="text-center space-y-6 animate-in fade-in duration-500 flex flex-col items-center">
+                <LocationIcon size="xl" className="text-emerald-400" />
                 <h3 className="text-xl font-black italic tracking-tight text-white">Awaiting Location Access</h3>
                 <p className="text-slate-400 text-xs">Please grant location permission to proceed with face scanning</p>
                 <button onClick={() => handleAttendanceStart()} className="px-8 py-4 bg-emerald-600 text-white rounded-xl font-black text-[9px] uppercase tracking-[0.3em] shadow-lg hover:bg-emerald-500 transition-all">

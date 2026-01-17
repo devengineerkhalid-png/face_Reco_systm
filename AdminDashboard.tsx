@@ -1,6 +1,13 @@
 import React, { useState, useEffect, useMemo } from 'react';
 import { User, AttendanceRecord, AppPolicy } from './types';
 import { dbService } from './services/dbService';
+import {
+  ActivityIcon, CheckIcon, TeamIcon, SettingsIcon,
+  SecurityIcon, KeyIcon, TimeIcon, LocationIcon,
+  UserIcon, CompanyIcon, ArrowInIcon, ArrowOutIcon,
+  ExportIcon, LogoutIcon, DeleteIcon, FaceIcon,
+  RefreshIcon, EditIcon, PendingIcon
+} from './components/Icons';
 
 const DEFAULT_ADMIN_CODE = "ADMIN123";
 const AUTH_KEY = 'visioncheck_admin_auth';
@@ -123,10 +130,10 @@ const AdminDashboard: React.FC = () => {
 
         <nav className="space-y-2 flex-1">
           {[
-            { id: 'AUDIT', icon: '📊', label: 'Activity Logs', desc: 'Attendance history' },
-            { id: 'APPROVALS', icon: '✓', label: 'Pending Users', desc: 'New enrollments' },
-            { id: 'TEAM', icon: '👥', label: 'Personnel', desc: 'Active members' },
-            { id: 'CONTROL', icon: '⚙', label: 'Settings', desc: 'System config' }
+            { id: 'AUDIT', Icon: ActivityIcon, label: 'Activity Logs', desc: 'Attendance history' },
+            { id: 'APPROVALS', Icon: CheckIcon, label: 'Pending Users', desc: 'New enrollments' },
+            { id: 'TEAM', Icon: TeamIcon, label: 'Personnel', desc: 'Active members' },
+            { id: 'CONTROL', Icon: SettingsIcon, label: 'Settings', desc: 'System config' }
           ].map(item => (
             <button
               key={item.id}
@@ -138,7 +145,7 @@ const AdminDashboard: React.FC = () => {
               }`}
             >
               <div className="flex items-center gap-3">
-                <span className="text-lg">{item.icon}</span>
+                <item.Icon size="md" className="text-white" />
                 <div>
                   <p className="text-xs font-black uppercase tracking-widest">{item.label}</p>
                   <p className="text-[10px] text-slate-600 group-hover:text-slate-500">{item.desc}</p>
@@ -153,11 +160,13 @@ const AdminDashboard: React.FC = () => {
             const csv = "Name,Type,Time,Latitude,Longitude,Confidence\n" + (Array.isArray(logs) ? logs : []).map(l => `${l.userName},${l.type},${formatPKTTime(l.timestamp)},${l.location?.latitude || 'N/A'},${l.location?.longitude || 'N/A'},${(l.confidence * 100).toFixed(0)}%`).join("\n");
             const blob = new Blob([csv], { type: 'text/csv' });
             const link = document.createElement('a'); link.href = URL.createObjectURL(blob); link.download = 'biometric_audit.csv'; link.click();
-          })} className="w-full px-4 py-2 bg-emerald-600/10 border border-emerald-600/20 text-emerald-400 rounded-xl text-[9px] font-black uppercase tracking-widest hover:bg-emerald-600 hover:text-white transition-all">
-            📥 Export CSV
+          })} className="w-full px-4 py-2 bg-emerald-600/10 border border-emerald-600/20 text-emerald-400 rounded-xl text-[9px] font-black uppercase tracking-widest hover:bg-emerald-600 hover:text-white transition-all flex items-center justify-center gap-2">
+            <ExportIcon size="sm" />
+            <span>Export CSV</span>
           </button>
-          <button onClick={() => { setIsAuthenticated(false); localStorage.removeItem(AUTH_KEY); }} className="w-full px-4 py-2 bg-red-600/10 border border-red-600/20 text-red-500 rounded-xl text-[9px] font-black uppercase tracking-widest hover:bg-red-600 hover:text-white transition-all">
-            🔒 Logout
+          <button onClick={() => { setIsAuthenticated(false); localStorage.removeItem(AUTH_KEY); }} className="w-full px-4 py-2 bg-red-600/10 border border-red-600/20 text-red-500 rounded-xl text-[9px] font-black uppercase tracking-widest hover:bg-red-600 hover:text-white transition-all flex items-center justify-center gap-2">
+            <LogoutIcon size="sm" />
+            <span>Logout</span>
           </button>
         </div>
       </div>
@@ -175,10 +184,10 @@ const AdminDashboard: React.FC = () => {
           {/* Stats Grid */}
           <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
              {[
-               { label: 'Active Personnel', val: approvedUsers.length, color: 'indigo', icon: '👥' },
-               { label: 'Pending Review', val: pendingUsers.length, color: 'amber', icon: '⏳' },
-               { label: 'Total Check-ins', val: attendance.filter(a => a.type === 'CHECK_IN').length, color: 'emerald', icon: '📌' },
-               { label: 'Shift Duration', val: `${policy.requiredHours}h Min`, color: 'rose', icon: '⏱️' }
+               { label: 'Active Personnel', val: approvedUsers.length, color: 'indigo', Icon: TeamIcon },
+               { label: 'Pending Review', val: pendingUsers.length, color: 'amber', Icon: PendingIcon },
+               { label: 'Total Check-ins', val: attendance.filter(a => a.type === 'CHECK_IN').length, color: 'emerald', Icon: ArrowInIcon },
+               { label: 'Shift Duration', val: `${policy.requiredHours}h Min`, color: 'rose', Icon: TimeIcon }
              ].map((stat, i) => (
                <div key={i} className={`p-6 bg-white/5 border border-white/5 rounded-2xl space-y-2 relative overflow-hidden group hover:border-white/10 transition-all`}>
                  <div className={`absolute top-0 right-0 w-16 h-16 bg-${stat.color}-500/5 blur-2xl group-hover:bg-${stat.color}-500/10 transition-all`} />
@@ -187,7 +196,7 @@ const AdminDashboard: React.FC = () => {
                      <p className="text-[9px] font-black uppercase tracking-[0.3em] text-slate-500">{stat.label}</p>
                      <p className={`text-2xl font-black text-white italic tracking-tighter`}>{stat.val}</p>
                    </div>
-                   <span className="text-2xl">{stat.icon}</span>
+                   <stat.Icon size="lg" className="text-slate-400" />
                  </div>
                </div>
              ))}
@@ -211,7 +220,7 @@ const AdminDashboard: React.FC = () => {
                <div className="space-y-6">
                  <div className="bg-slate-950/50 border border-white/5 rounded-xl p-4 flex items-center justify-between">
                    <div className="flex items-center gap-3">
-                     <span className="text-2xl">🔐</span>
+                     <SecurityIcon size="lg" className="text-white" />
                      <div>
                        <p className="text-xs font-black uppercase tracking-widest text-slate-400">PIN Override Usage</p>
                        <p className="text-sm font-bold text-white">{earlyAccessLogs.length} early checkout(s) approved with admin PIN • PIN auto-regenerates after each use</p>
@@ -232,15 +241,31 @@ const AdminDashboard: React.FC = () => {
                          <tr key={a.id} className="hover:bg-white/[0.02] transition-colors group">
                            <td className="px-8 py-7">
                              <p className="font-black text-white text-lg tracking-tight">{a.userName}</p>
-                             <p className="text-[9px] text-slate-500 uppercase tracking-widest">📍 Geolocation Verified</p>
+                             <div className="flex items-center gap-1 text-[9px] text-slate-500 uppercase tracking-widest mt-1">
+                               <LocationIcon size="sm" className="text-emerald-500" />
+                               <span>Geolocation Verified</span>
+                             </div>
                            </td>
                            <td className="px-8 py-7">
-                             <span className={`px-5 py-2 rounded-xl text-[10px] font-black uppercase ${a.type === 'CHECK_IN' ? 'bg-indigo-500/10 text-indigo-400' : 'bg-emerald-500/10 text-emerald-400'}`}>{a.type === 'CHECK_IN' ? '📥 CHECK-IN' : '📤 CHECK-OUT'}</span>
+                             <span className={`px-4 py-2 rounded-xl text-[10px] font-black uppercase flex items-center gap-2 w-fit ${a.type === 'CHECK_IN' ? 'bg-indigo-500/10 text-indigo-400' : 'bg-emerald-500/10 text-emerald-400'}`}>
+                               {a.type === 'CHECK_IN' ? <ArrowInIcon size="sm" /> : <ArrowOutIcon size="sm" />}
+                               {a.type === 'CHECK_IN' ? 'CHECK-IN' : 'CHECK-OUT'}
+                             </span>
                            </td>
                            <td className="px-8 py-7">
                              {a.earlyCheckoutApproved ? 
-                               <div className="flex items-center gap-2"><span className="w-2 h-2 bg-amber-500 rounded-full animate-pulse" /><span className="text-amber-500 text-[10px] font-black uppercase">🔑 PIN #{a.overrideCodeUsed?.slice(0, 2)}****</span></div> : 
-                               <div className="flex items-center gap-2"><span className="w-2 h-2 bg-emerald-500 rounded-full" /><span className="text-slate-500 text-[10px] font-black uppercase tracking-widest">✓ Neural Pass</span></div>}
+                               <div className="flex items-center gap-2"><span className="w-2 h-2 bg-amber-500 rounded-full animate-pulse" />
+                                 <div className="flex items-center gap-1 text-amber-500 text-[10px] font-black uppercase">
+                                   <KeyIcon size="sm" />
+                                   <span>PIN #{a.overrideCodeUsed?.slice(0, 2)}****</span>
+                                 </div>
+                               </div> : 
+                               <div className="flex items-center gap-2"><span className="w-2 h-2 bg-emerald-500 rounded-full" />
+                                 <div className="flex items-center gap-1 text-slate-500 text-[10px] font-black uppercase tracking-widest">
+                                   <CheckIcon size="sm" />
+                                   <span>Neural Pass</span>
+                                 </div>
+                               </div>}
                            </td>
                            <td className="px-8 py-7">
                              <div className="space-y-1">
@@ -321,24 +346,36 @@ const AdminDashboard: React.FC = () => {
                            <div className="flex items-center gap-6">
                              <img src={u.photo} className="w-14 h-14 rounded-2xl object-cover ring-2 ring-white/5" />
                              <div>
-                               <p className="font-black text-white text-lg tracking-tight">👤 {u.name}</p>
+                               <div className="flex items-center gap-2 mb-1">
+                                 <UserIcon size="sm" className="text-slate-400" />
+                                 <p className="font-black text-white text-lg tracking-tight">{u.name}</p>
+                               </div>
                                <p className="text-[10px] text-slate-500 font-bold uppercase tracking-widest">ID: {u.employeeId}</p>
                              </div>
                            </div>
                          </td>
                          <td className="px-8 py-7">
-                           <p className="text-[10px] font-black uppercase text-slate-400 group-hover:text-indigo-400 transition-colors">🏢 {u.role}</p>
-                           <p className="text-[9px] text-emerald-500 font-bold uppercase tracking-widest">✓ ACTIVE</p>
+                           <div className="flex items-center gap-1 text-[10px] font-black uppercase text-slate-400 group-hover:text-indigo-400 transition-colors mb-1">
+                             <CompanyIcon size="sm" />
+                             <p>{u.role}</p>
+                           </div>
+                           <div className="flex items-center gap-1 text-[9px] text-emerald-500 font-bold uppercase tracking-widest">
+                             <CheckIcon size="sm" />
+                             <p>ACTIVE</p>
+                           </div>
                          </td>
                          <td className="px-8 py-7">
-                           <span className="inline-flex items-center gap-2 text-emerald-500 text-[10px] font-black uppercase"><span className="w-2 h-2 bg-emerald-500 rounded-full animate-pulse" /> 🔐 Face Vector</span>
+                           <span className="inline-flex items-center gap-2 text-emerald-500 text-[10px] font-black uppercase"><span className="w-2 h-2 bg-emerald-500 rounded-full animate-pulse" />
+                             <FaceIcon size="sm" />
+                             <span>Face Vector</span>
+                           </span>
                          </td>
                          <td className="px-8 py-7">
                            <span className="text-[9px] font-mono text-slate-400">{formatPKTTime(u.registeredAt)}</span>
                          </td>
                          <td className="px-8 py-7 text-right">
                            <button onClick={() => confirm("⚠️ Revoke permanent access and remove from system?") && dbService.deleteUser(u.id).then(loadData)} className="p-3 bg-red-600/10 hover:bg-red-600 text-red-500 hover:text-white rounded-xl transition-all" title="Remove Personnel">
-                             <svg className="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16" /></svg>
+                             <DeleteIcon size="md" />
                            </button>
                          </td>
                        </tr>
@@ -365,7 +402,7 @@ const AdminDashboard: React.FC = () => {
                          </div>
                          <div className="flex gap-3">
                            <button onClick={() => dbService.savePolicy({ ...policy, dailyBypassSecret: Math.random().toString(36).slice(2, 8) }).then(loadData)} title="Manually regenerate PIN" className="p-5 bg-white/5 rounded-2xl hover:bg-indigo-600 hover:text-white transition-all text-indigo-400 border border-white/5">
-                             <svg className="h-6 w-6" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15" /></svg>
+                             <RefreshIcon size="lg" />
                            </button>
                            <button onClick={() => {
                              const customPin = prompt('Enter new PIN secret (leave empty for auto-generate):', policy.dailyBypassSecret);
@@ -374,7 +411,7 @@ const AdminDashboard: React.FC = () => {
                                dbService.savePolicy({ ...policy, dailyBypassSecret: newSecret }).then(loadData);
                              }
                            }} title="Manually set PIN secret" className="p-5 bg-white/5 rounded-2xl hover:bg-amber-600 hover:text-white transition-all text-amber-400 border border-white/5">
-                             <svg className="h-6 w-6" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M11 5H6a2 2 0 00-2 2v11a2 2 0 002 2h11a2 2 0 002-2v-5m-1.414-9.414a2 2 0 112.828 2.828L11.828 15H9v-2.828l8.586-8.586z" /></svg>
+                             <EditIcon size="lg" />
                            </button>
                          </div>
                        </div>
@@ -409,7 +446,7 @@ const AdminDashboard: React.FC = () => {
                       <div className="p-8 bg-emerald-500/10 border border-emerald-500/30 rounded-[2.5rem] space-y-6">
                         <div className="flex items-center justify-between">
                           <div className="flex items-center gap-4">
-                            <span className="text-2xl">⏱️</span>
+                            <TimeIcon size="lg" className="text-emerald-400" />
                             <div>
                               <p className="font-black text-white uppercase text-[11px] tracking-widest">Shift Window Enforcement</p>
                               <p className="text-[10px] text-slate-400 font-bold italic">Strict minimum duration tracking</p>
@@ -435,20 +472,20 @@ const AdminDashboard: React.FC = () => {
 
                       <div className="p-8 bg-white/5 border border-white/5 rounded-[2.5rem] space-y-3 hover:border-white/10 transition-all">
                         <div className="flex items-center gap-3">
-                          <span className="text-xl">🧬</span>
+                          <FaceIcon size="lg" className="text-slate-400" />
                           <div>
                             <p className="font-black text-white uppercase text-[11px] tracking-widest">Face Recognition Accuracy</p>
                             <p className="text-[10px] text-slate-500 font-bold italic">Neural vector matching (128-dim Euclidean)</p>
                           </div>
                         </div>
                         <div className="mt-3 p-3 bg-slate-950/50 rounded-lg text-[9px] text-slate-400 font-mono">
-                          ✓ Confidence threshold: 0.6 • Distance factor: Euclidean • Multi-face priority: Highest confidence
+                          <CheckIcon size="sm" className="inline mr-1" /> Confidence threshold: 0.6 • Distance factor: Euclidean • Multi-face priority: Highest confidence
                         </div>
                       </div>
 
                       <div className="p-8 bg-white/5 border border-white/5 rounded-[2.5rem] space-y-3 hover:border-white/10 transition-all">
                         <div className="flex items-center gap-3">
-                          <span className="text-xl">📍</span>
+                          <LocationIcon size="lg" className="text-slate-400" />
                           <div>
                             <p className="font-black text-white uppercase text-[11px] tracking-widest">Geolocation Tracking</p>
                             <p className="text-[10px] text-slate-500 font-bold italic">Office security verification (Mandatory)</p>
