@@ -12,14 +12,14 @@ const DESCRIPTOR_DELIMITER = "|#|";
 export const initModels = async () => {
   if (modelsLoaded) return;
   try {
-    // Property 'nets' is accessible via the namespace
+    // Using TinyFaceDetector for much better mobile performance
     await Promise.all([
-      faceapi.nets.ssdMobilenetv1.loadFromUri(MODEL_URL),
+      faceapi.nets.tinyFaceDetector.loadFromUri(MODEL_URL),
       faceapi.nets.faceLandmark68Net.loadFromUri(MODEL_URL),
       faceapi.nets.faceRecognitionNet.loadFromUri(MODEL_URL),
     ]);
     modelsLoaded = true;
-    console.log("Local AI Models Loaded Successfully");
+    console.log("Local AI Models Loaded Successfully (Mobile Optimized)");
   } catch (error) {
     console.error("Failed to load local AI models:", error);
     throw new Error("Local AI Initialization Failed. Check internet connection.");
@@ -49,8 +49,12 @@ export const recognizeFaceLocal = async (
 
   const img = await base64ToImage(currentPhoto);
   
-  // Use a lower minConfidence (0.35) to allow detection in low light/blur
-  const detectionOptions = new (faceapi as any).SsdMobilenetv1Options({ minConfidence: 0.35 });
+  // Optimized for mobile: Use TinyFaceDetector with small input size
+  // inputSize: 224 or 320 are good balances. 160 is fastest but less accurate.
+  const detectionOptions = new (faceapi as any).TinyFaceDetectorOptions({ 
+    inputSize: 224, 
+    scoreThreshold: 0.5 
+  });
   
   const detection = await (faceapi as any).detectSingleFace(img, detectionOptions)
     .withFaceLandmarks()
@@ -62,7 +66,7 @@ export const recognizeFaceLocal = async (
       name: '', 
       confidence: 0, 
       wearingMask: false, 
-      message: "No face detected. Try increasing light or holding still." 
+      message: "No face detected. Align your face within the frame." 
     };
   }
 
@@ -91,9 +95,8 @@ export const recognizeFaceLocal = async (
     }
   }
 
-  // Adjusted Threshold: 0.68 (More lenient for challenging environments)
-  // Higher distance threshold = easier to match but higher risk of false positives.
-  const threshold = 0.68;
+  // Adjusted Threshold: 0.6 (Tiny detector might be slightly noisier)
+  const threshold = 0.6;
   const recognized = bestMatch.distance < threshold;
   
   // Normalized confidence for UI display
@@ -104,7 +107,7 @@ export const recognizeFaceLocal = async (
     name: recognized ? bestMatch.name : '',
     confidence: recognized ? confidence : 0,
     wearingMask: false, 
-    message: recognized ? "Identity Verified" : "Face not recognized. Adjust lighting.",
+    message: recognized ? "Identity Verified" : "Face not recognized. Move to a brighter area.",
     descriptor: Array.from(currentDescriptor)
   };
 };

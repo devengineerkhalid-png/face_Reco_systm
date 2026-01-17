@@ -14,13 +14,13 @@ interface CameraProps {
 
 type LivenessStep = 
   | 'START' | 'UP' | 'DOWN' | 'RIGHT' | 'LEFT' | 'CENTER' 
-  | 'GESTURE_1' | 'GESTURE_2' | 'CAPTURING' | 'COMPLETE';
+  | 'GESTURE_1' | 'CAPTURING' | 'COMPLETE';
 
 const RANDOM_GESTURES = [
-  { id: 'SMILE', label: 'Smile Widely', duration: 2500 },
-  { id: 'BLINK', label: 'Blink 3 Times', duration: 2500 },
-  { id: 'NOD', label: 'Nod Your Head', duration: 2500 },
-  { id: 'BROW', label: 'Raise Eyebrows', duration: 2500 }
+  { id: 'SMILE', label: 'Smile Widely', duration: 2000 },
+  { id: 'BLINK', label: 'Blink 3 Times', duration: 2000 },
+  { id: 'NOD', label: 'Nod Your Head', duration: 2000 },
+  { id: 'BROW', label: 'Raise Eyebrows', duration: 2000 }
 ];
 
 const Camera: React.FC<CameraProps> = ({ onCapture, label = "Verify Biometrics", isRegistering = false }) => {
@@ -34,10 +34,10 @@ const Camera: React.FC<CameraProps> = ({ onCapture, label = "Verify Biometrics",
   const [step, setStep] = useState<LivenessStep>(isRegistering ? 'START' : 'CENTER');
   const [progress, setProgress] = useState(0);
   
-  // Select two random gestures for this session
+  // Select one random gesture for mobile speed
   const sessionGestures = useMemo(() => {
     const shuffled = [...RANDOM_GESTURES].sort(() => 0.5 - Math.random());
-    return shuffled.slice(0, 2);
+    return shuffled.slice(0, 1);
   }, []);
 
   useEffect(() => {
@@ -47,7 +47,7 @@ const Camera: React.FC<CameraProps> = ({ onCapture, label = "Verify Biometrics",
 
   useEffect(() => {
     if (isRegistering && isActive && step !== 'COMPLETE' && step !== 'CAPTURING') {
-      const fixedSteps: LivenessStep[] = ['START', 'UP', 'DOWN', 'RIGHT', 'LEFT', 'CENTER'];
+      const fixedSteps: LivenessStep[] = ['START', 'CENTER']; // Simplified mobile enrollment
       const currentIndex = fixedSteps.indexOf(step);
       
       const next = () => {
@@ -56,10 +56,8 @@ const Camera: React.FC<CameraProps> = ({ onCapture, label = "Verify Biometrics",
         } else if (step === 'CENTER') {
           setStep('GESTURE_1');
         } else if (step === 'GESTURE_1') {
-          setStep('GESTURE_2');
-        } else if (step === 'GESTURE_2') {
           setStep('CAPTURING');
-          setTimeout(() => handleCapture(), 1000);
+          setTimeout(() => handleCapture(), 500); // Faster trigger
         }
         setProgress(0);
       };
@@ -70,7 +68,8 @@ const Camera: React.FC<CameraProps> = ({ onCapture, label = "Verify Biometrics",
             next();
             return 0;
           }
-          return prev + (step === 'START' ? 10 : 4);
+          // Faster progress for mobile UX
+          return prev + (step === 'START' ? 20 : 10);
         });
       }, 100);
 
@@ -83,15 +82,14 @@ const Camera: React.FC<CameraProps> = ({ onCapture, label = "Verify Biometrics",
       const stream = await navigator.mediaDevices.getUserMedia({ 
         video: { 
           facingMode: 'user', 
-          width: { ideal: 1280 }, 
-          height: { ideal: 720 } 
+          width: { ideal: 640 }, // Lower resolution for faster processing
+          height: { ideal: 480 } 
         } 
       });
       if (videoRef.current) {
         videoRef.current.srcObject = stream;
         setIsActive(true);
 
-        // Initialize MediaRecorder for liveness video proof
         const options = { mimeType: 'video/webm;codecs=vp8' };
         if (MediaRecorder.isTypeSupported(options.mimeType)) {
           mediaRecorderRef.current = new MediaRecorder(stream, options);
@@ -131,20 +129,23 @@ const Camera: React.FC<CameraProps> = ({ onCapture, label = "Verify Biometrics",
     if (videoRef.current && canvasRef.current) {
       const video = videoRef.current;
       const canvas = canvasRef.current;
-      canvas.width = video.videoWidth;
-      canvas.height = video.videoHeight;
+      
+      // Scale down image to speed up inference significantly
+      const scaleFactor = 0.5; 
+      canvas.width = video.videoWidth * scaleFactor;
+      canvas.height = video.videoHeight * scaleFactor;
+      
       const ctx = canvas.getContext('2d');
       if (ctx) {
         ctx.translate(canvas.width, 0);
         ctx.scale(-1, 1);
         ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
-        const imageBase64 = canvas.toDataURL('image/jpeg', 0.9);
+        const imageBase64 = canvas.toDataURL('image/jpeg', 0.8);
 
         let videoBase64: string | undefined;
         if (mediaRecorderRef.current && mediaRecorderRef.current.state !== 'inactive') {
           mediaRecorderRef.current.stop();
-          // Wait briefly for chunks to be collected
-          await new Promise(resolve => setTimeout(resolve, 300));
+          await new Promise(resolve => setTimeout(resolve, 200));
           const videoBlob = new Blob(chunksRef.current, { type: 'video/webm' });
           videoBase64 = await blobToBase64(videoBlob);
         }
@@ -158,13 +159,8 @@ const Camera: React.FC<CameraProps> = ({ onCapture, label = "Verify Biometrics",
   const getStepText = () => {
     switch(step) {
       case 'START': return "Initializing Secure Node...";
-      case 'UP': return "Tilt Head UP";
-      case 'DOWN': return "Tilt Head DOWN";
-      case 'RIGHT': return "Look to the RIGHT";
-      case 'LEFT': return "Look to the LEFT";
-      case 'CENTER': return "Hold Still (Aligning)";
+      case 'CENTER': return "Align Face to Center";
       case 'GESTURE_1': return `Gesture: ${sessionGestures[0].label}`;
-      case 'GESTURE_2': return `Gesture: ${sessionGestures[1].label}`;
       case 'CAPTURING': return "Processing AI Biometrics...";
       case 'COMPLETE': return "Liveness Verified";
       default: return "";
@@ -184,7 +180,6 @@ const Camera: React.FC<CameraProps> = ({ onCapture, label = "Verify Biometrics",
               className={`w-full h-full object-cover transform -scale-x-100 transition-all duration-700 ${step === 'CAPTURING' ? 'brightness-125 scale-105' : 'brightness-90'}`}
             />
             
-            {/* HUD / Scanning Overlay */}
             <div className="absolute inset-0 pointer-events-none">
               <div className="absolute top-6 left-6 w-8 h-8 border-t-2 border-l-2 border-white/20" />
               <div className="absolute top-6 right-6 w-8 h-8 border-t-2 border-r-2 border-white/20" />
@@ -198,7 +193,6 @@ const Camera: React.FC<CameraProps> = ({ onCapture, label = "Verify Biometrics",
               </div>
             </div>
 
-            {/* Recording Indicator */}
             {isActive && step !== 'COMPLETE' && (
               <div className="absolute top-6 right-6 flex items-center gap-2 bg-red-600/20 backdrop-blur-md px-3 py-1.5 rounded-full border border-red-500/30 z-20">
                  <span className="flex h-2 w-2 relative">
@@ -226,7 +220,7 @@ const Camera: React.FC<CameraProps> = ({ onCapture, label = "Verify Biometrics",
                 <div className="bg-black/80 backdrop-blur-xl px-8 py-4 rounded-[2rem] border border-white/10 shadow-3xl flex flex-col items-center gap-2 w-full max-w-[300px]">
                   <p className="text-[10px] text-white font-black uppercase tracking-[0.3em] text-center">{getStepText()}</p>
                   <div className="flex gap-1 w-full justify-center">
-                    {['UP', 'DOWN', 'RIGHT', 'LEFT', 'CENTER', 'GESTURE_1', 'GESTURE_2'].map((s) => (
+                    {['START', 'CENTER', 'GESTURE_1'].map((s) => (
                       <div key={s} className={`h-0.5 rounded-full transition-all duration-500 ${step === s ? 'bg-indigo-400 flex-1' : 'bg-white/10 w-2'}`} />
                     ))}
                   </div>
