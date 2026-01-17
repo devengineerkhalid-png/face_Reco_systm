@@ -127,7 +127,7 @@ const EmployeeTerminal: React.FC = () => {
             setStatus({ type: 'success', message: `Identity Confirmed: ${user.name}` });
             setTimeout(() => setActiveAction(null), 3000);
           } else {
-            setStatus({ type: 'error', message: 'Database sync error.' });
+            setStatus({ type: 'error', message: `Database Sync Error: ${response}` });
           }
         }
       } else {
@@ -168,10 +168,10 @@ const EmployeeTerminal: React.FC = () => {
         setRegRole('');
         setStatus({ type: 'success', message: 'Biometric Enrollment Success' });
       } else {
-        setStatus({ type: 'error', message: 'Database Save Failed.' });
+        setStatus({ type: 'error', message: `Enrollment Failed: ${response}` });
       }
     } catch (err: any) {
-      setStatus({ type: 'error', message: 'Enrollment Error.' });
+      setStatus({ type: 'error', message: 'Enrollment Exception Occurred.' });
     }
   };
 

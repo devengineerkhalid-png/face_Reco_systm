@@ -7,6 +7,7 @@ import { User, RecognitionResult } from "../types";
 let modelsLoaded = false;
 
 const MODEL_URL = 'https://cdn.jsdelivr.net/npm/@vladmandic/face-api/model/';
+const DESCRIPTOR_DELIMITER = "|#|";
 
 export const initModels = async () => {
   if (modelsLoaded) return;
@@ -30,7 +31,13 @@ const base64ToImage = (base64: string): Promise<HTMLImageElement> => {
     const img = new Image();
     img.onload = () => resolve(img);
     img.onerror = reject;
-    img.src = base64;
+    
+    // Safety check: if the base64 string contains packed descriptor data, strip it
+    const cleanBase64 = base64.includes(DESCRIPTOR_DELIMITER) 
+      ? base64.split(DESCRIPTOR_DELIMITER)[0] 
+      : base64;
+      
+    img.src = cleanBase64;
   });
 };
 

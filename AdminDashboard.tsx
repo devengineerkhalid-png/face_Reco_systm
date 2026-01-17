@@ -26,13 +26,14 @@ const AdminDashboard: React.FC = () => {
   const loadData = async () => {
     setIsLoading(true);
     try {
-      const [fetchedUsers, fetchedLogs] = await Promise.all([
-        dbService.getUsers(),
-        dbService.getLogs()
-      ]);
+      const fetchedUsers = await dbService.getUsers();
+      const fetchedLogs = await dbService.getLogs();
       
       if (Array.isArray(fetchedUsers)) setUsers(fetchedUsers);
+      else console.error("Failed to load users:", fetchedUsers);
+      
       if (Array.isArray(fetchedLogs)) setAttendance(fetchedLogs);
+      else console.error("Failed to load logs:", fetchedLogs);
     } catch (e) {
       console.error("Dashboard Load Error:", e);
     } finally {
@@ -104,11 +105,8 @@ const AdminDashboard: React.FC = () => {
     if (!editingUser) return;
     
     setIsProcessing(true);
-    const result = await dbService.updateUser(editingUser.id, {
-      name: editingUser.name,
-      role: editingUser.role,
-      employeeId: editingUser.employeeId
-    });
+    // When updating, we explicitly pass everything to preserve biometrics via dbService's packing logic
+    const result = await dbService.updateUser(editingUser.id, editingUser);
     
     if (result === true) {
       setUsers(users.map(u => u.id === editingUser.id ? editingUser : u));
