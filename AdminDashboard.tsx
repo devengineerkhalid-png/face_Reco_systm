@@ -1,5 +1,5 @@
 
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useMemo } from 'react';
 import { User, AttendanceRecord } from './types';
 import { dbService } from './services/dbService';
 
@@ -34,7 +34,46 @@ const AdminDashboard: React.FC = () => {
       setIsLoading(false);
     }
   };
-  
+
+  const avgShiftStats = useMemo(() => {
+    if (attendance.length === 0) return { formatted: "0h 0m", count: 0 };
+    
+    // Group by user and date
+    const dailyShifts: { [key: string]: { in?: number; out?: number } } = {};
+    
+    attendance.forEach(log => {
+      const dateStr = new Date(log.timestamp).toDateString();
+      const key = `${log.userId}_${dateStr}`;
+      
+      if (!dailyShifts[key]) dailyShifts[key] = {};
+      
+      if (log.type === 'CHECK_IN') {
+        if (!dailyShifts[key].in || log.timestamp < dailyShifts[key].in) {
+          dailyShifts[key].in = log.timestamp;
+        }
+      } else {
+        if (!dailyShifts[key].out || log.timestamp > dailyShifts[key].out) {
+          dailyShifts[key].out = log.timestamp;
+        }
+      }
+    });
+    
+    const validDurations = Object.values(dailyShifts)
+      .filter(s => s.in && s.out && s.out > s.in)
+      .map(s => s.out! - s.in!);
+      
+    if (validDurations.length === 0) return { formatted: "0h 0m", count: 0 };
+    
+    const avgMs = validDurations.reduce((a, b) => a + b, 0) / validDurations.length;
+    const totalMinutes = Math.floor(avgMs / (1000 * 60));
+    const hours = Math.floor(totalMinutes / 60);
+    const minutes = totalMinutes % 60;
+    
+    return {
+      formatted: `${hours}h ${minutes}m`,
+      count: validDurations.length
+    };
+  }, [attendance]);
 
   const handleLogin = (e: React.FormEvent) => {
     e.preventDefault();
@@ -168,16 +207,30 @@ const AdminDashboard: React.FC = () => {
                <button onClick={() => setIsAuthenticated(false)} className="w-full mt-10 py-4 bg-white/5 border border-white/10 rounded-2xl text-[10px] font-black uppercase tracking-widest hover:bg-white/10 transition-all">Sign Out</button>
             </div>
 
-            <div className="bg-white p-8 rounded-[3rem] border border-slate-200 shadow-sm">
-               <h3 className="font-black text-slate-900 mb-4">Quick Stats</h3>
+            <div className="bg-white p-8 rounded-[3rem] border border-slate-200 shadow-sm space-y-6">
                <div className="space-y-4">
-                  <div className="flex items-center justify-between p-4 bg-slate-50 rounded-2xl">
-                    <span className="text-[10px] font-black uppercase text-slate-500">Peak Hour</span>
-                    <span className="font-bold text-slate-900 text-sm">09:00 AM</span>
+                  <h3 className="font-black text-slate-900 px-2 flex items-center gap-2">
+                    <svg className="h-5 w-5 text-indigo-500" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z" /></svg>
+                    Performance
+                  </h3>
+                  <div className="p-6 bg-indigo-50 rounded-[2rem] border border-indigo-100 flex flex-col items-center text-center space-y-2">
+                    <span className="text-[9px] font-black uppercase text-indigo-400 tracking-[0.2em]">Avg Shift Duration</span>
+                    <span className="text-3xl font-black text-indigo-900 tracking-tight">{avgShiftStats.formatted}</span>
+                    <span className="text-[10px] font-bold text-indigo-500/60 italic">Based on {avgShiftStats.count} completed sessions</span>
                   </div>
-                  <div className="flex items-center justify-between p-4 bg-slate-50 rounded-2xl">
-                    <span className="text-[10px] font-black uppercase text-slate-500">Avg Confidence</span>
-                    <span className="font-bold text-emerald-500 text-sm">94.2%</span>
+               </div>
+
+               <div className="space-y-4 border-t border-slate-100 pt-6">
+                  <h3 className="font-black text-slate-900 px-2">Quick Stats</h3>
+                  <div className="space-y-4">
+                    <div className="flex items-center justify-between p-4 bg-slate-50 rounded-2xl">
+                      <span className="text-[10px] font-black uppercase text-slate-500">Peak Hour</span>
+                      <span className="font-bold text-slate-900 text-sm">09:00 AM</span>
+                    </div>
+                    <div className="flex items-center justify-between p-4 bg-slate-50 rounded-2xl">
+                      <span className="text-[10px] font-black uppercase text-slate-500">Avg Confidence</span>
+                      <span className="font-bold text-emerald-500 text-sm">94.2%</span>
+                    </div>
                   </div>
                </div>
             </div>
