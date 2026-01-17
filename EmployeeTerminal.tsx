@@ -48,6 +48,26 @@ const EmployeeTerminal: React.FC = () => {
     }
   };
 
+  const getLocation = (): Promise<{ latitude: number, longitude: number } | undefined> => {
+    return new Promise((resolve) => {
+      if (!navigator.geolocation) return resolve(undefined);
+      navigator.geolocation.getCurrentPosition(
+        (pos) => resolve({ latitude: pos.coords.latitude, longitude: pos.coords.longitude }),
+        () => resolve(undefined),
+        { timeout: 5000 }
+      );
+    });
+  };
+
+  const isDuplicateEntry = (userId: string, type: AttendanceType) => {
+    const today = new Date().toDateString();
+    return attendance.some(record => 
+      record.userId === userId && 
+      record.type === type && 
+      new Date(record.timestamp).toDateString() === today
+    );
+  };
+
   const handleAttendanceScan = async (photo: string) => {
     if (!activeAction || activeAction === 'REGISTER') return;
     setStatus({ type: 'loading', message: 'Analyzing Biometrics...' });
@@ -58,6 +78,14 @@ const EmployeeTerminal: React.FC = () => {
       if (result.recognized) {
         const user = users.find(u => u.name === result.name);
         if (user) {
+          if (isDuplicateEntry(user.id, activeAction as AttendanceType)) {
+            setStatus({ type: 'warning', message: `Already ${activeAction === 'CHECK_IN' ? 'Checked In' : 'Checked Out'} Today.` });
+            return;
+          }
+
+          setStatus({ type: 'loading', message: 'Verifying Location...' });
+          const location = await getLocation();
+
           const newRecord: AttendanceRecord = {
             id: crypto.randomUUID(),
             userId: user.id,
@@ -65,26 +93,28 @@ const EmployeeTerminal: React.FC = () => {
             timestamp: Date.now(),
             confidence: result.confidence,
             type: activeAction as AttendanceType,
+            location
           };
           
+          setStatus({ type: 'loading', message: 'Syncing Attendance...' });
           const saved = await dbService.saveLog(newRecord);
           if (!saved) throw new Error("DB_REJECTED");
 
           setAttendance([newRecord, ...attendance]);
-          setStatus({ type: 'success', message: `Identity Confirmed: ${user.name}` });
+          setStatus({ type: 'success', message: `Confirmed: ${user.name}` });
           setTimeout(() => setActiveAction(null), 3000);
         }
       } else {
         setStatus({ type: 'error', message: 'Identity not recognized.' });
       }
     } catch (err) {
-      setStatus({ type: 'error', message: 'System Rejection. Check Supabase RLS settings.' });
+      setStatus({ type: 'error', message: 'System Rejection. Check Supabase Connectivity.' });
     }
   };
 
   const handleRegister = async () => {
     if (!regName || !regEmployeeId || !capturedPhoto) return;
-    setStatus({ type: 'loading', message: 'Syncing with Supabase Cloud...' });
+    setStatus({ type: 'loading', message: 'Syncing Profile...' });
     
     const newUser: User = {
       id: crypto.randomUUID(),
@@ -101,12 +131,12 @@ const EmployeeTerminal: React.FC = () => {
         setUsers(prev => [...prev, newUser]);
         setActiveAction(null);
         setCapturedPhoto(null);
-        setStatus({ type: 'success', message: `Staff Enrolled: ${newUser.name}` });
+        setStatus({ type: 'success', message: `Welcome, ${newUser.name}` });
       } else {
-        setStatus({ type: 'error', message: 'Enrollment Rejected. Ensure tables "users" and "attendance" exist.' });
+        setStatus({ type: 'error', message: 'Registration Failed. Schema Mismatch.' });
       }
     } catch (err) {
-      setStatus({ type: 'error', message: 'Network Failure. Verify Supabase URL.' });
+      setStatus({ type: 'error', message: 'Network Failure. Verify Keys.' });
     }
   };
 
@@ -119,55 +149,50 @@ const EmployeeTerminal: React.FC = () => {
               <svg className="h-10 w-10 text-emerald-500" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M5 12h14M5 12l4-4m-4 4l4 4" /></svg>
             </div>
             <div>
-              <h2 className="text-3xl font-black tracking-tight">Supabase Config Required</h2>
-              <p className="text-slate-400 font-medium">Link your Supabase project to start marking attendance.</p>
+              <h2 className="text-3xl font-black tracking-tight">Setup Supabase Backend</h2>
+              <p className="text-slate-400 font-medium text-sm">Follow these steps to activate the biometric terminal.</p>
             </div>
           </div>
 
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-            <div className="bg-indigo-600/10 border border-indigo-500/20 p-6 rounded-[2rem] space-y-4">
-              <h3 className="text-[10px] font-black uppercase tracking-widest text-indigo-400 flex items-center gap-2">
-                <span className="w-5 h-5 bg-indigo-500 rounded-full flex items-center justify-center text-white text-[8px]">1</span>
-                Project Credentials
-              </h3>
-              <ul className="text-xs text-slate-300 space-y-3 font-medium">
-                <li>• Go to <b>Project Settings</b> &gt; <b>API</b>.</li>
-                <li>• Copy <b>Project URL</b> &rarr; <code>SUPABASE_URL</code>.</li>
-                <li>• Copy <b>anon public key</b> &rarr; <code>SUPABASE_ANON_KEY</code>.</li>
-              </ul>
+          <div className="bg-black/60 rounded-[2rem] border border-white/5 overflow-hidden">
+            <div className="bg-white/5 px-6 py-3 border-b border-white/5 flex items-center justify-between">
+              <span className="text-[10px] font-black text-slate-500 uppercase tracking-widest">SQL Editor Instructions</span>
+              <span className="text-[10px] font-bold text-emerald-500">Copy & Run in Supabase</span>
             </div>
+            <pre className="p-6 text-[10px] font-mono text-emerald-400/80 overflow-x-auto">
+{`create table users (
+  id uuid primary key,
+  "employeeId" text,
+  name text,
+  role text,
+  photo text,
+  "registeredAt" bigint
+);
 
-            <div className="bg-emerald-600/10 border border-emerald-500/20 p-6 rounded-[2rem] space-y-4">
-              <h3 className="text-[10px] font-black uppercase tracking-widest text-emerald-400 flex items-center gap-2">
-                <span className="w-5 h-5 bg-emerald-500 rounded-full flex items-center justify-center text-white text-[8px]">2</span>
-                Table Structure
-              </h3>
-              <p className="text-[10px] text-slate-400">Create these tables in SQL Editor:</p>
-              <code className="text-[8px] block bg-black/40 p-2 rounded text-emerald-300 overflow-x-auto whitespace-pre">
-                {`create table users (...);
-create table attendance (...);`}
-              </code>
-            </div>
+create table attendance (
+  id uuid primary key,
+  "userId" uuid references users(id),
+  "userName" text,
+  timestamp bigint,
+  confidence float,
+  type text,
+  location jsonb
+);`}
+            </pre>
           </div>
 
-          <div className="p-6 bg-black/40 rounded-2xl border border-white/5 space-y-3">
-            <div className="flex justify-between text-[10px] border-b border-white/5 pb-2">
-               <span className="text-slate-500 uppercase font-black">Detected URL:</span>
-               <span className={process.env.SUPABASE_URL ? "text-emerald-400" : "text-red-400"}>
-                 {process.env.SUPABASE_URL ? "CONFIGURED" : "MISSING"}
-               </span>
-            </div>
-            <div className="flex justify-between text-[10px]">
-               <span className="text-slate-500 uppercase font-black">Detected Key:</span>
-               <span className={process.env.SUPABASE_ANON_KEY ? "text-emerald-400" : "text-red-400"}>
-                 {process.env.SUPABASE_ANON_KEY ? "CONFIGURED" : "MISSING"}
-               </span>
-            </div>
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+            <button onClick={() => window.location.reload()} className="py-5 bg-white text-black font-black rounded-2xl hover:bg-slate-200 transition-all shadow-xl active:scale-95">
+              Retry Connection
+            </button>
+            <button onClick={() => window.history.pushState({}, '', '/gatekeeper')} className="py-5 bg-slate-800 text-white font-black rounded-2xl border border-white/10 hover:bg-slate-700 transition-all active:scale-95">
+              Go to Admin Dashboard
+            </button>
           </div>
 
-          <button onClick={() => window.location.reload()} className="w-full py-5 bg-white text-black font-black rounded-2xl hover:bg-slate-200 transition-all shadow-xl active:scale-95">
-            Check Connection
-          </button>
+          <p className="text-[10px] text-center text-slate-500 font-bold uppercase tracking-widest">
+            Shortcut: <kbd className="bg-slate-800 px-2 py-1 rounded text-white">Ctrl + Shift + A</kbd> to toggle views
+          </p>
         </div>
       </div>
     );
@@ -185,17 +210,17 @@ create table attendance (...);`}
           <h1 className="text-5xl font-black tracking-tighter">VisionCheck</h1>
           <div className="flex items-center justify-center gap-2">
             <div className={`h-1.5 w-1.5 rounded-full bg-emerald-500 animate-pulse`} />
-            <p className="text-slate-400 font-bold uppercase text-[10px] tracking-[0.4em]">System Online • Supabase Linked</p>
+            <p className="text-slate-400 font-bold uppercase text-[10px] tracking-[0.4em]">Biometric Terminal • Live</p>
           </div>
         </header>
 
         {!activeAction ? (
           <div className="grid grid-cols-1 md:grid-cols-3 gap-6 animate-in fade-in slide-in-from-bottom-8">
-            <button onClick={() => setActiveAction('CHECK_IN')} className="group p-8 bg-indigo-600 rounded-[2.5rem] hover:scale-105 transition-all flex flex-col items-center gap-4 border border-indigo-500">
+            <button onClick={() => setActiveAction('CHECK_IN')} className="group p-8 bg-indigo-600 rounded-[2.5rem] hover:scale-105 transition-all flex flex-col items-center gap-4 border border-indigo-500 shadow-xl shadow-indigo-600/20">
               <svg className="h-12 w-12" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M11 16l-4-4m0 0l4-4m-4 4h14" /></svg>
               <span className="font-black uppercase tracking-widest text-[11px]">Clock-In</span>
             </button>
-            <button onClick={() => setActiveAction('CHECK_OUT')} className="group p-8 bg-emerald-600 rounded-[2.5rem] hover:scale-105 transition-all flex flex-col items-center gap-4 border border-emerald-500">
+            <button onClick={() => setActiveAction('CHECK_OUT')} className="group p-8 bg-emerald-600 rounded-[2.5rem] hover:scale-105 transition-all flex flex-col items-center gap-4 border border-emerald-500 shadow-xl shadow-emerald-600/20">
               <svg className="h-12 w-12" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M17 16l4-4m0 0l-4-4m4 4H7" /></svg>
               <span className="font-black uppercase tracking-widest text-[11px]">Clock-Out</span>
             </button>
@@ -216,30 +241,35 @@ create table attendance (...);`}
                    </div>
                  </div>
                  <div className="space-y-4">
-                   <input value={regName} onChange={e => setRegName(e.target.value)} placeholder="Full Name" className="w-full bg-slate-950 border border-slate-700 px-6 py-5 rounded-2xl font-bold text-lg outline-none focus:border-indigo-500" />
-                   <input value={regEmployeeId} onChange={e => setRegEmployeeId(e.target.value)} placeholder="Employee ID" className="w-full bg-slate-950 border border-slate-700 px-6 py-5 rounded-2xl font-bold text-lg outline-none focus:border-indigo-500" />
+                   <input value={regName} onChange={e => setRegName(e.target.value)} placeholder="Full Name" className="w-full bg-slate-950 border border-slate-700 px-6 py-5 rounded-2xl font-bold text-lg outline-none focus:border-indigo-500 transition-all" />
+                   <input value={regEmployeeId} onChange={e => setRegEmployeeId(e.target.value)} placeholder="Employee ID" className="w-full bg-slate-950 border border-slate-700 px-6 py-5 rounded-2xl font-bold text-lg outline-none focus:border-indigo-500 transition-all" />
                  </div>
-                 <button onClick={handleRegister} disabled={status.type === 'loading'} className="w-full py-6 bg-indigo-600 text-white rounded-2xl font-black text-xl hover:bg-indigo-700 transition-all disabled:opacity-50">
+                 <button onClick={handleRegister} disabled={status.type === 'loading'} className="w-full py-6 bg-indigo-600 text-white rounded-2xl font-black text-xl hover:bg-indigo-700 transition-all disabled:opacity-50 shadow-2xl">
                    {status.type === 'loading' ? 'Saving Profile...' : 'Complete Enrollment'}
                  </button>
-                 <button onClick={() => setCapturedPhoto(null)} className="w-full text-[10px] text-slate-500 uppercase font-black tracking-widest hover:text-white">Retake Photo</button>
+                 <button onClick={() => setCapturedPhoto(null)} className="w-full text-[10px] text-slate-500 uppercase font-black tracking-widest hover:text-white transition-colors">Retake Photo</button>
               </div>
             ) : (
-              <div className="bg-slate-800 p-8 rounded-[3rem] border border-slate-700 overflow-hidden relative">
+              <div className="bg-slate-800 p-8 rounded-[3rem] border border-slate-700 overflow-hidden relative shadow-3xl">
                 <div className="flex justify-between items-center mb-6 px-4">
-                  <h2 className="text-[11px] font-black uppercase tracking-[0.3em] text-indigo-400">{activeAction === 'REGISTER' ? '3D Scan' : 'Identity Verification'}</h2>
-                  <button onClick={() => setActiveAction(null)} className="text-slate-500 hover:text-white"><svg className="h-6 w-6" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" /></svg></button>
+                  <div className="flex items-center gap-3">
+                    <div className="w-2 h-2 rounded-full bg-red-500 animate-pulse" />
+                    <h2 className="text-[11px] font-black uppercase tracking-[0.3em] text-indigo-400">{activeAction === 'REGISTER' ? '3D Scan' : 'Verification'}</h2>
+                  </div>
+                  <button onClick={() => setActiveAction(null)} className="text-slate-500 hover:text-white transition-colors"><svg className="h-6 w-6" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" /></svg></button>
                 </div>
                 <Camera onCapture={activeAction === 'REGISTER' ? setCapturedPhoto : handleAttendanceScan} isRegistering={activeAction === 'REGISTER'} />
               </div>
             )}
             
             {status.type !== 'idle' && (
-              <div className={`p-5 rounded-3xl text-center border-2 shadow-lg animate-in slide-in-from-top-4 ${
+              <div className={`p-5 rounded-3xl text-center border-2 shadow-lg animate-in slide-in-from-top-4 flex items-center justify-center gap-3 ${
                 status.type === 'success' ? 'bg-emerald-500/10 border-emerald-500/20 text-emerald-400' : 
                 status.type === 'error' ? 'bg-red-500/10 border-red-500/20 text-red-400' : 
+                status.type === 'warning' ? 'bg-amber-500/10 border-amber-500/20 text-amber-400' :
                 'bg-indigo-500/10 border-indigo-500/20 text-indigo-400'
               }`}>
+                {status.type === 'loading' && <div className="w-4 h-4 border-2 border-indigo-400 border-t-transparent rounded-full animate-spin" />}
                 <p className="font-black text-xs uppercase tracking-[0.2em]">{status.message}</p>
               </div>
             )}

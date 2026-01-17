@@ -20,11 +20,18 @@ const App: React.FC = () => {
       }
     };
 
+    // Listen for manual URL changes
+    const originalPushState = window.history.pushState;
+    window.history.pushState = function(...args) {
+      originalPushState.apply(window.history, args);
+      handleRoute();
+    };
+
     // Secret Keyboard Shortcut: Ctrl + Shift + A to go to Admin
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.ctrlKey && e.shiftKey && e.key === 'A') {
-        window.history.pushState({}, '', SECRET_ADMIN_PATH);
-        handleRoute();
+        const nextPath = window.location.pathname === SECRET_ADMIN_PATH ? '/' : SECRET_ADMIN_PATH;
+        window.history.pushState({}, '', nextPath);
       }
     };
 
@@ -35,12 +42,12 @@ const App: React.FC = () => {
     return () => {
       window.removeEventListener('popstate', handleRoute);
       window.removeEventListener('keydown', handleKeyDown);
+      window.history.pushState = originalPushState;
     };
   }, []);
 
   const navigateToTerminal = () => {
     window.history.pushState({}, '', '/');
-    setView(AppView.TERMINAL);
   };
 
   return (

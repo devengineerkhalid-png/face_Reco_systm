@@ -36,7 +36,7 @@ const Camera: React.FC<CameraProps> = ({ onCapture, label = "Capture", isRegiste
               setStep(steps[currentIndex + 1]);
               return 0;
             }
-            return prev + 5; // Controls speed of sequence
+            return prev + 5;
           });
         }, 100);
         return () => clearInterval(timer);
@@ -94,13 +94,13 @@ const Camera: React.FC<CameraProps> = ({ onCapture, label = "Capture", isRegiste
 
   const getStepText = () => {
     switch(step) {
-      case 'START': return "Initializing Liveness Check...";
+      case 'START': return "Initializing Scan...";
       case 'UP': return "Tilt Head UP";
       case 'DOWN': return "Tilt Head DOWN";
       case 'RIGHT': return "Look to the RIGHT";
       case 'LEFT': return "Look to the LEFT";
-      case 'CENTER': return "Look CENTER (Ready)";
-      case 'CAPTURING': return "Biometric Capturing...";
+      case 'CENTER': return "Hold Still (Scanning)";
+      case 'CAPTURING': return "Processing Biometrics...";
       case 'COMPLETE': return "Data Acquired";
       default: return "";
     }
@@ -110,7 +110,7 @@ const Camera: React.FC<CameraProps> = ({ onCapture, label = "Capture", isRegiste
     <div className="flex flex-col items-center space-y-4 w-full">
       <div 
         ref={containerRef}
-        className="relative overflow-hidden rounded-[2rem] bg-slate-900 w-full max-w-md aspect-video shadow-2xl ring-4 ring-slate-100 group"
+        className="relative overflow-hidden rounded-[2.5rem] bg-slate-900 w-full max-w-md aspect-[4/3] shadow-3xl ring-2 ring-white/5 group"
       >
         {!error ? (
           <>
@@ -119,60 +119,71 @@ const Camera: React.FC<CameraProps> = ({ onCapture, label = "Capture", isRegiste
               autoPlay 
               playsInline 
               muted 
-              className={`w-full h-full object-cover transform -scale-x-100 transition-all duration-700 ${step === 'CAPTURING' ? 'brightness-125 scale-105' : ''}`}
+              className={`w-full h-full object-cover transform -scale-x-100 transition-all duration-700 ${step === 'CAPTURING' ? 'brightness-125 scale-105' : 'brightness-90'}`}
             />
             
+            {/* HUD / Scanning Overlay */}
+            <div className="absolute inset-0 pointer-events-none">
+              {/* Corner Accents */}
+              <div className="absolute top-6 left-6 w-8 h-8 border-t-2 border-l-2 border-white/20" />
+              <div className="absolute top-6 right-6 w-8 h-8 border-t-2 border-r-2 border-white/20" />
+              <div className="absolute bottom-6 left-6 w-8 h-8 border-b-2 border-l-2 border-white/20" />
+              <div className="absolute bottom-6 right-6 w-8 h-8 border-b-2 border-r-2 border-white/20" />
+              
+              {/* Scanning Laser */}
+              <div className="absolute left-0 right-0 h-0.5 bg-indigo-500/50 shadow-[0_0_15px_rgba(99,102,241,0.5)] animate-scan z-10" />
+              
+              {/* Face Guide Ring */}
+              <div className="absolute inset-0 flex items-center justify-center">
+                 <div className="w-64 h-80 rounded-[5rem] border border-white/10 ring-[50px] ring-black/40" />
+              </div>
+            </div>
+
             {isRegistering && step !== 'COMPLETE' && (
-              <div className="absolute inset-0 flex flex-col items-center justify-between p-6 pointer-events-none">
-                {/* Progress Ring */}
-                <div className="mt-4 relative h-16 w-16">
+              <div className="absolute inset-0 flex flex-col items-center justify-between p-8 pointer-events-none z-20">
+                <div className="relative h-20 w-20">
                   <svg className="h-full w-full transform -rotate-90">
-                    <circle cx="32" cy="32" r="28" stroke="currentColor" strokeWidth="4" fill="transparent" className="text-white/10" />
-                    <circle cx="32" cy="32" r="28" stroke="currentColor" strokeWidth="4" fill="transparent" 
-                            strokeDasharray={175} strokeDashoffset={175 - (175 * progress) / 100}
-                            className="text-indigo-400 transition-all duration-100" />
+                    <circle cx="40" cy="40" r="35" stroke="currentColor" strokeWidth="2" fill="transparent" className="text-white/10" />
+                    <circle cx="40" cy="40" r="35" stroke="currentColor" strokeWidth="2" fill="transparent" 
+                            strokeDasharray={220} strokeDashoffset={220 - (220 * progress) / 100}
+                            className="text-indigo-400 transition-all duration-150" />
                   </svg>
                   <div className="absolute inset-0 flex items-center justify-center">
-                    <div className={`h-2 w-2 rounded-full bg-indigo-400 ${step !== 'START' ? 'animate-ping' : ''}`} />
+                    <div className={`h-2.5 w-2.5 rounded-full bg-indigo-400 ${step !== 'START' ? 'animate-pulse' : ''}`} />
                   </div>
                 </div>
 
-                {/* Instructions */}
-                <div className="mb-4 bg-black/60 backdrop-blur-xl px-6 py-3 rounded-2xl border border-white/10 shadow-2xl flex flex-col items-center gap-1">
-                  <p className="text-[10px] text-indigo-300 font-black uppercase tracking-[0.2em]">{getStepText()}</p>
-                  <div className="flex gap-1">
+                <div className="bg-black/80 backdrop-blur-xl px-8 py-4 rounded-[2rem] border border-white/10 shadow-3xl flex flex-col items-center gap-2">
+                  <p className="text-[11px] text-white font-black uppercase tracking-[0.3em]">{getStepText()}</p>
+                  <div className="flex gap-1.5">
                     {['UP', 'DOWN', 'RIGHT', 'LEFT', 'CENTER'].map((s) => (
-                      <div key={s} className={`h-1 w-4 rounded-full transition-all duration-500 ${step === s ? 'bg-indigo-400 w-8' : 'bg-white/20'}`} />
+                      <div key={s} className={`h-1 rounded-full transition-all duration-500 ${step === s ? 'bg-indigo-400 w-8' : 'bg-white/10 w-4'}`} />
                     ))}
                   </div>
                 </div>
-
-                {/* Pose Indicators */}
-                {step === 'UP' && <div className="absolute top-10 animate-bounce text-indigo-400"><svg className="h-8 w-8" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={3} d="M5 15l7-7 7 7" /></svg></div>}
-                {step === 'DOWN' && <div className="absolute bottom-10 animate-bounce text-indigo-400"><svg className="h-8 w-8" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={3} d="M19 9l-7 7-7-7" /></svg></div>}
-                {step === 'RIGHT' && <div className="absolute right-10 animate-bounce text-indigo-400"><svg className="h-8 w-8" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={3} d="M9 5l7 7-7 7" /></svg></div>}
-                {step === 'LEFT' && <div className="absolute left-10 animate-bounce text-indigo-400"><svg className="h-8 w-8" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={3} d="M15 19l-7-7 7-7" /></svg></div>}
               </div>
             )}
             
             {step === 'CAPTURING' && (
-              <div className="absolute inset-0 bg-white/20 backdrop-blur-[2px] animate-pulse flex items-center justify-center">
-                <div className="text-white font-black text-2xl tracking-tighter italic">PROCESSING BIOMETRICS</div>
+              <div className="absolute inset-0 bg-indigo-600/20 backdrop-blur-[4px] animate-pulse flex flex-col items-center justify-center z-30">
+                <div className="w-12 h-12 border-4 border-white border-t-transparent rounded-full animate-spin mb-4" />
+                <div className="text-white font-black text-xl tracking-tighter italic">SYNCING CLOUD BIOMETRICS</div>
               </div>
             )}
           </>
         ) : (
           <div className="flex flex-col items-center justify-center h-full text-slate-400 p-8 text-center space-y-4">
-            <p className="font-bold">{error}</p>
+            <svg className="h-12 w-12 text-red-500/50" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z" /></svg>
+            <p className="font-bold text-sm tracking-tight">{error}</p>
           </div>
         )}
 
-        <div className="absolute top-4 left-4 flex items-center gap-2 bg-black/40 backdrop-blur-md px-3 py-1.5 rounded-full border border-white/10">
+        <div className="absolute top-6 left-6 flex items-center gap-2 bg-black/60 backdrop-blur-md px-4 py-2 rounded-full border border-white/10 z-20">
            <span className="flex h-2 w-2 relative">
-             <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-red-400 opacity-75"></span>
-             <span className="relative inline-flex rounded-full h-2 w-2 bg-red-500"></span>
+             <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75"></span>
+             <span className="relative inline-flex rounded-full h-2 w-2 bg-emerald-500"></span>
            </span>
-           <span className="text-[9px] text-white font-black uppercase tracking-widest">Active Link</span>
+           <span className="text-[10px] text-white font-black uppercase tracking-widest">Live Link</span>
         </div>
       </div>
       
@@ -180,17 +191,21 @@ const Camera: React.FC<CameraProps> = ({ onCapture, label = "Capture", isRegiste
         <button
           onClick={handleCapture}
           disabled={!isActive}
-          className="w-full max-w-md py-4 bg-indigo-600 hover:bg-indigo-700 text-white rounded-2xl font-black text-lg shadow-xl shadow-indigo-100 transition-all active:scale-[0.98] disabled:opacity-20 flex items-center justify-center gap-3 group"
+          className="w-full max-w-md py-6 bg-indigo-600 hover:bg-indigo-700 text-white rounded-[2rem] font-black text-lg shadow-2xl shadow-indigo-600/30 transition-all active:scale-[0.98] disabled:opacity-20 flex items-center justify-center gap-3 group"
         >
+          <svg className="h-6 w-6" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 11c0 3.517-1.009 6.799-2.753 9.571m-3.44-2.04l.054-.09A13.916 13.916 0 008 11a4 4 0 118 0c0 1.017-.07 2.019-.203 3" /></svg>
           {label}
         </button>
       )}
 
       <style>{`
         @keyframes scan {
-          0% { top: 0%; }
-          50% { top: 100%; }
-          100% { top: 0%; }
+          0% { top: 10%; }
+          50% { top: 90%; }
+          100% { top: 10%; }
+        }
+        .animate-scan {
+          animation: scan 4s linear infinite;
         }
       `}</style>
       

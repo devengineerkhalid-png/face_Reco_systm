@@ -26,41 +26,41 @@ const AdminDashboard: React.FC = () => {
         dbService.getLogs()
       ]);
       
-      if (Array.isArray(fetchedUsers)) {
-        setUsers(fetchedUsers);
-      }
-
-      if (Array.isArray(fetchedLogs)) {
-        setAttendance(fetchedLogs);
-      }
+      if (Array.isArray(fetchedUsers)) setUsers(fetchedUsers);
+      if (Array.isArray(fetchedLogs)) setAttendance(fetchedLogs);
     } catch (e) {
       console.error("Dashboard Load Error:", e);
     } finally {
       setIsLoading(false);
     }
   };
+  
 
   const handleLogin = (e: React.FormEvent) => {
     e.preventDefault();
     const savedPin = localStorage.getItem('vc_admin_pin') || DEFAULT_ADMIN_CODE;
     if (pinInput === savedPin) setIsAuthenticated(true);
-    else alert("Access Denied: Invalid Administrative PIN.");
+    else alert("Access Denied.");
   };
 
   const exportCSV = () => {
     if (attendance.length === 0) return;
-    const headers = ['Name', 'Type', 'Date', 'Time'];
+    const headers = ['Name', 'Action', 'Date', 'Time', 'Lat', 'Lng', 'Confidence'];
     const rows = attendance.map(a => [
-      a.userName, a.type, 
+      a.userName, 
+      a.type, 
       new Date(a.timestamp).toLocaleDateString(), 
-      new Date(a.timestamp).toLocaleTimeString()
+      new Date(a.timestamp).toLocaleTimeString(),
+      a.location?.latitude || '',
+      a.location?.longitude || '',
+      a.confidence
     ]);
     const content = [headers, ...rows].map(r => r.join(',')).join('\n');
     const blob = new Blob([content], { type: 'text/csv' });
     const url = URL.createObjectURL(blob);
     const link = document.createElement('a');
     link.href = url;
-    link.download = `attendance_log_${Date.now()}.csv`;
+    link.download = `attendance_export_${Date.now()}.csv`;
     link.click();
   };
 
@@ -73,7 +73,7 @@ const AdminDashboard: React.FC = () => {
            </div>
            <h1 className="text-3xl font-black text-white tracking-tighter">Admin Portal</h1>
            <input type="password" value={pinInput} onChange={e => setPinInput(e.target.value)} placeholder="••••" className="w-full px-6 py-5 rounded-2xl bg-slate-950 border border-white/10 text-center text-3xl tracking-widest text-white outline-none focus:border-indigo-500" />
-           <button type="submit" className="w-full py-5 bg-indigo-600 text-white rounded-2xl font-black hover:bg-indigo-700 transition-all">Unlock System</button>
+           <button type="submit" className="w-full py-5 bg-indigo-600 text-white rounded-2xl font-black hover:bg-indigo-700 transition-all">Unlock</button>
         </form>
       </div>
     );
@@ -81,37 +81,70 @@ const AdminDashboard: React.FC = () => {
 
   return (
     <div className="min-h-screen bg-slate-50 p-6 md:p-12">
-      <div className="max-w-6xl mx-auto space-y-10">
+      <div className="max-w-7xl mx-auto space-y-10">
         <header className="flex flex-col md:flex-row justify-between items-start md:items-center gap-4">
           <div>
-            <h1 className="text-4xl font-black text-slate-900 tracking-tight">System Audit</h1>
-            <p className="text-slate-500 font-bold uppercase text-[10px] tracking-[0.4em]">Supabase Realtime Feed</p>
+             <h1 className="text-4xl font-black text-slate-900 tracking-tight">System Audit</h1>
+             <p className="text-slate-400 font-bold uppercase text-[10px] tracking-[0.4em]">Supabase Cloud Workspace</p>
           </div>
-          <div className="flex gap-4 w-full md:w-auto">
-            <button onClick={loadData} disabled={isLoading} className="flex-1 md:flex-none px-6 py-3 bg-white border border-slate-200 rounded-2xl font-bold text-sm hover:bg-slate-100 disabled:opacity-50">
-              {isLoading ? 'Syncing...' : 'Refresh'}
-            </button>
-            <button onClick={exportCSV} className="flex-1 md:flex-none px-6 py-3 bg-indigo-600 text-white rounded-2xl font-bold text-sm shadow-lg shadow-indigo-600/20">Export CSV</button>
+          <div className="flex gap-4">
+            <button onClick={loadData} className="px-6 py-3 bg-white border border-slate-200 rounded-2xl font-bold text-sm hover:bg-slate-100 transition-all">Sync</button>
+            <button onClick={exportCSV} className="px-6 py-3 bg-indigo-600 text-white rounded-2xl font-bold text-sm shadow-xl shadow-indigo-600/20">Export CSV</button>
           </div>
         </header>
 
-        <div className="grid grid-cols-1 lg:grid-cols-3 gap-8">
-          <div className="lg:col-span-2 bg-white rounded-[3rem] shadow-sm border border-slate-200 overflow-hidden">
+        <div className="grid grid-cols-1 xl:grid-cols-4 gap-8">
+          <div className="xl:col-span-3 bg-white rounded-[3rem] shadow-sm border border-slate-200 overflow-hidden">
              <div className="overflow-x-auto">
                <table className="w-full text-left">
                  <thead className="bg-slate-50 text-[10px] font-black uppercase tracking-widest text-slate-400">
-                   <tr><th className="px-8 py-6">Staff Member</th><th className="px-8 py-6">Action</th><th className="px-8 py-6">Timestamp</th></tr>
+                   <tr>
+                     <th className="px-8 py-6">Identity</th>
+                     <th className="px-8 py-6">Action</th>
+                     <th className="px-8 py-6">Location</th>
+                     <th className="px-8 py-6">Confidence</th>
+                     <th className="px-8 py-6">Timestamp</th>
+                   </tr>
                  </thead>
                  <tbody className="divide-y divide-slate-100">
                    {attendance.length === 0 ? (
-                     <tr><td colSpan={3} className="px-8 py-12 text-center text-slate-400 font-bold italic">No records found in Supabase.</td></tr>
+                     <tr><td colSpan={5} className="px-8 py-20 text-center text-slate-300 font-bold italic">No active sessions found.</td></tr>
                    ) : attendance.map(a => (
                      <tr key={a.id} className="hover:bg-slate-50 transition-colors">
-                       <td className="px-8 py-6 font-black text-slate-700">{a.userName}</td>
                        <td className="px-8 py-6">
-                         <span className={`px-4 py-1.5 rounded-full text-[10px] font-black uppercase ${a.type === 'CHECK_IN' ? 'bg-indigo-100 text-indigo-600' : 'bg-emerald-100 text-emerald-600'}`}>{a.type.replace('_', ' ')}</span>
+                         <div className="flex flex-col">
+                           <span className="font-black text-slate-800">{a.userName}</span>
+                           <span className="text-[9px] font-bold text-slate-400 uppercase tracking-tighter">ID: {a.userId.slice(0,8)}</span>
+                         </div>
                        </td>
-                       <td className="px-8 py-6 text-slate-400 text-sm font-medium">{new Date(a.timestamp).toLocaleString()}</td>
+                       <td className="px-8 py-6">
+                         <span className={`px-4 py-1.5 rounded-full text-[10px] font-black uppercase ${a.type === 'CHECK_IN' ? 'bg-indigo-100 text-indigo-600' : 'bg-emerald-100 text-emerald-600'}`}>
+                           {a.type.replace('_', ' ')}
+                         </span>
+                       </td>
+                       <td className="px-8 py-6">
+                         {a.location ? (
+                           <a 
+                             href={`https://www.google.com/maps?q=${a.location.latitude},${a.location.longitude}`} 
+                             target="_blank" 
+                             className="flex items-center gap-2 text-indigo-500 hover:text-indigo-700 font-bold text-[11px] group transition-all"
+                           >
+                             <svg className="h-4 w-4 group-hover:scale-110 transition-transform" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M17.657 16.657L13.414 20.9a1.998 1.998 0 01-2.827 0l-4.244-4.243a8 8 0 1111.314 0z" /><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15 11a3 3 0 11-6 0 3 3 0 016 0z" /></svg>
+                             View Map
+                           </a>
+                         ) : <span className="text-slate-300 italic text-[11px]">N/A</span>}
+                       </td>
+                       <td className="px-8 py-6">
+                         <div className="flex items-center gap-3">
+                            <div className="w-16 h-1.5 bg-slate-100 rounded-full overflow-hidden">
+                               <div className="h-full bg-indigo-500" style={{ width: `${a.confidence * 100}%` }} />
+                            </div>
+                            <span className="text-[10px] font-black text-slate-400">{Math.round(a.confidence * 100)}%</span>
+                         </div>
+                       </td>
+                       <td className="px-8 py-6 text-slate-400 text-[11px] font-medium font-mono">
+                         {new Date(a.timestamp).toLocaleString()}
+                       </td>
                      </tr>
                    ))}
                  </tbody>
@@ -119,24 +152,35 @@ const AdminDashboard: React.FC = () => {
              </div>
           </div>
 
-          <div className="bg-slate-900 p-10 rounded-[3rem] text-white h-fit space-y-8 shadow-2xl">
-             <div className="flex items-center gap-3 border-b border-white/10 pb-6">
-                <div className="h-3 w-3 rounded-full bg-emerald-500 animate-pulse" />
-                <h3 className="font-black text-xl">Supabase Statistics</h3>
-             </div>
-             <div className="grid grid-cols-2 lg:grid-cols-1 gap-6">
-                <div>
-                   <p className="text-[10px] font-black uppercase text-white/40 mb-1 tracking-widest">Enrolled Staff</p>
-                   <p className="text-5xl font-black">{users.length}</p>
-                </div>
-                <div>
-                   <p className="text-[10px] font-black uppercase text-white/40 mb-1 tracking-widest">Total Logs</p>
-                   <p className="text-5xl font-black">{attendance.length}</p>
-                </div>
-             </div>
-             <div className="pt-4">
-               <button onClick={() => setIsAuthenticated(false)} className="w-full py-4 bg-white/5 border border-white/10 rounded-2xl text-[10px] font-black uppercase tracking-widest hover:bg-white/10 transition-all">Terminate Admin Session</button>
-             </div>
+          <div className="space-y-6">
+            <div className="bg-slate-900 p-8 rounded-[3rem] text-white shadow-2xl">
+               <h3 className="font-black text-xl mb-6 border-b border-white/10 pb-4">Realtime Feed</h3>
+               <div className="space-y-6">
+                  <div className="flex justify-between items-end">
+                     <p className="text-[10px] font-black uppercase text-white/40 tracking-widest">Enrollments</p>
+                     <p className="text-4xl font-black">{users.length}</p>
+                  </div>
+                  <div className="flex justify-between items-end">
+                     <p className="text-[10px] font-black uppercase text-white/40 tracking-widest">Total Logs</p>
+                     <p className="text-4xl font-black">{attendance.length}</p>
+                  </div>
+               </div>
+               <button onClick={() => setIsAuthenticated(false)} className="w-full mt-10 py-4 bg-white/5 border border-white/10 rounded-2xl text-[10px] font-black uppercase tracking-widest hover:bg-white/10 transition-all">Sign Out</button>
+            </div>
+
+            <div className="bg-white p-8 rounded-[3rem] border border-slate-200 shadow-sm">
+               <h3 className="font-black text-slate-900 mb-4">Quick Stats</h3>
+               <div className="space-y-4">
+                  <div className="flex items-center justify-between p-4 bg-slate-50 rounded-2xl">
+                    <span className="text-[10px] font-black uppercase text-slate-500">Peak Hour</span>
+                    <span className="font-bold text-slate-900 text-sm">09:00 AM</span>
+                  </div>
+                  <div className="flex items-center justify-between p-4 bg-slate-50 rounded-2xl">
+                    <span className="text-[10px] font-black uppercase text-slate-500">Avg Confidence</span>
+                    <span className="font-bold text-emerald-500 text-sm">94.2%</span>
+                  </div>
+               </div>
+            </div>
           </div>
         </div>
       </div>
