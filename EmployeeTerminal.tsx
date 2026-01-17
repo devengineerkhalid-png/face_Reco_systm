@@ -9,6 +9,7 @@ const EmployeeTerminal: React.FC = () => {
   const [users, setUsers] = useState<User[]>([]);
   const [attendance, setAttendance] = useState<AttendanceRecord[]>([]);
   const [activeAction, setActiveAction] = useState<AttendanceType | 'REGISTER' | null>(null);
+  const [isDBConnected, setIsDBConnected] = useState(true);
   
   const [regName, setRegName] = useState('');
   const [regEmployeeId, setRegEmployeeId] = useState('');
@@ -22,12 +23,18 @@ const EmployeeTerminal: React.FC = () => {
   }, []);
 
   const loadData = async () => {
-    const [fetchedUsers, fetchedLogs] = await Promise.all([
-      dbService.getUsers(),
-      dbService.getLogs()
-    ]);
-    setUsers(fetchedUsers);
-    setAttendance(fetchedLogs);
+    try {
+      const [fetchedUsers, fetchedLogs] = await Promise.all([
+        dbService.getUsers(),
+        dbService.getLogs()
+      ]);
+      setUsers(fetchedUsers || []);
+      setAttendance(fetchedLogs || []);
+      if (!fetchedUsers && !fetchedLogs) setIsDBConnected(false);
+      else setIsDBConnected(true);
+    } catch (e) {
+      setIsDBConnected(false);
+    }
   };
 
   const calculateDailyHours = (userId: string, currentLogs: AttendanceRecord[]) => {
@@ -69,10 +76,7 @@ const EmployeeTerminal: React.FC = () => {
           if (activeAction === 'CHECK_IN') {
             const lastLog = userTodayLogs[0];
             if (lastLog && lastLog.type === 'CHECK_IN') {
-              setStatus({ 
-                type: 'warning', 
-                message: `Identity Verified: ${user.name}. You are already clocked in.` 
-              });
+              setStatus({ type: 'warning', message: `Identity Verified: ${user.name}. Already clocked in.` });
               return;
             }
 
@@ -85,10 +89,11 @@ const EmployeeTerminal: React.FC = () => {
               type: 'CHECK_IN',
             };
             
-            await dbService.saveLog(newRecord);
+            const saved = await dbService.saveLog(newRecord);
+            if (!saved) throw new Error("DB Error");
+
             const updatedLogs = [newRecord, ...attendance];
             setAttendance(updatedLogs);
-            
             const totalHours = calculateDailyHours(user.id, updatedLogs);
             setStatus({ type: 'success', message: `Welcome ${user.name}! Check-in Successful. Daily: ${totalHours.toFixed(2)}h.` });
           } else {
@@ -107,27 +112,27 @@ const EmployeeTerminal: React.FC = () => {
               type: 'CHECK_OUT',
             };
             
-            await dbService.saveLog(newRecord);
+            const saved = await dbService.saveLog(newRecord);
+            if (!saved) throw new Error("DB Error");
+
             const updatedLogs = [newRecord, ...attendance];
             setAttendance(updatedLogs);
-            
             const totalHours = calculateDailyHours(user.id, updatedLogs);
-            setStatus({ type: 'success', message: `Goodbye ${user.name}! Check-out Successful. Total today: ${totalHours.toFixed(2)}h.` });
+            setStatus({ type: 'success', message: `Goodbye ${user.name}! Check-out Successful. Total: ${totalHours.toFixed(2)}h.` });
           }
-          
           setTimeout(() => setActiveAction(null), 6000);
         }
       } else {
         setStatus({ type: 'error', message: 'Biometric Mismatch: Identity not found.' });
       }
     } catch (err) {
-      setStatus({ type: 'error', message: 'Database Connection Error. Please try again.' });
+      setStatus({ type: 'error', message: 'Database Connection Error. Profile not updated.' });
     }
   };
 
   const handleRegister = async () => {
     if (!regName || !regEmployeeId || !capturedPhoto) return;
-    setStatus({ type: 'loading', message: 'Creating digital twin in database...' });
+    setStatus({ type: 'loading', message: 'Encrypting data for MongoDB Atlas...' });
     
     const newUser: User = {
       id: crypto.randomUUID(),
@@ -138,23 +143,27 @@ const EmployeeTerminal: React.FC = () => {
       registeredAt: Date.now()
     };
     
-    const success = await dbService.saveUser(newUser);
-    if (success) {
-      setUsers([...users, newUser]);
-      setActiveAction(null);
-      setCapturedPhoto(null);
-      setStatus({ type: 'success', message: `Enrolled: ${newUser.name}` });
-    } else {
-      setStatus({ type: 'error', message: 'Failed to save to MongoDB. Check connection.' });
+    try {
+      const success = await dbService.saveUser(newUser);
+      if (success) {
+        setUsers(prev => [...prev, newUser]);
+        setActiveAction(null);
+        setCapturedPhoto(null);
+        setStatus({ type: 'success', message: `Biometric Profile Created: ${newUser.name}` });
+      } else {
+        setStatus({ type: 'error', message: 'Atlas Data API rejected the request. Check your API Key and URL.' });
+      }
+    } catch (err) {
+      setStatus({ type: 'error', message: 'Network Failure. Verify your internet and MongoDB configuration.' });
     }
   };
 
   return (
-    <div className="min-h-screen bg-slate-900 text-white flex flex-col items-center justify-center p-6 md:p-12">
+    <div className="min-h-screen bg-slate-900 text-white flex flex-col items-center justify-center p-6 md:p-12 relative">
       <div className="max-w-2xl w-full space-y-8">
         <header className="text-center space-y-2">
           <div className="bg-indigo-600 w-16 h-16 rounded-2xl flex items-center justify-center mx-auto shadow-2xl mb-6">
-            <svg className="h-8 w-8" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 11c0 3.517-1.009 6.799-2.753 9.571m-3.44-2.04l.054-.09A13.916 13.916 0 008 11a4 4 0 118 0c0 1.017-.07 2.019-.203 3" /></svg>
+            <svg className="h-8 w-8 text-white" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 11c0 3.517-1.009 6.799-2.753 9.571m-3.44-2.04l.054-.09A13.916 13.916 0 008 11a4 4 0 118 0c0 1.017-.07 2.019-.203 3" /></svg>
           </div>
           <h1 className="text-4xl font-black tracking-tight">Biometric Terminal</h1>
           <p className="text-slate-400 font-medium tracking-wide uppercase text-xs">VisionCheck AI x MongoDB Atlas</p>
@@ -162,51 +171,75 @@ const EmployeeTerminal: React.FC = () => {
 
         {!activeAction ? (
           <div className="grid grid-cols-1 md:grid-cols-3 gap-6 animate-in fade-in slide-in-from-bottom-4 duration-500">
-            <button onClick={() => setActiveAction('CHECK_IN')} className="group p-8 bg-indigo-600 rounded-[2rem] hover:scale-105 transition-all flex flex-col items-center gap-4 border border-indigo-500">
+            <button onClick={() => setActiveAction('CHECK_IN')} className="group p-8 bg-indigo-600 rounded-[2rem] hover:scale-105 transition-all flex flex-col items-center gap-4 border border-indigo-500 shadow-xl">
               <svg className="h-10 w-10" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M11 16l-4-4m0 0l4-4m-4 4h14m-5 4v1a3 3 0 01-3 3H6a3 3 0 01-3-3V7a3 3 0 013-3h7a3 3 0 013 3v1" /></svg>
               <span className="font-black uppercase tracking-widest text-[10px]">Check-In</span>
             </button>
-            <button onClick={() => setActiveAction('CHECK_OUT')} className="group p-8 bg-emerald-600 rounded-[2rem] hover:scale-105 transition-all flex flex-col items-center gap-4 border border-emerald-500">
+            <button onClick={() => setActiveAction('CHECK_OUT')} className="group p-8 bg-emerald-600 rounded-[2rem] hover:scale-105 transition-all flex flex-col items-center gap-4 border border-emerald-500 shadow-xl">
               <svg className="h-10 w-10" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M17 16l4-4m0 0l-4-4m4 4H7m6 4v1a3 3 0 01-3 3H6a3 3 0 01-3-3V7a3 3 0 013-3h7a3 3 0 013 3v1" /></svg>
               <span className="font-black uppercase tracking-widest text-[10px]">Check-Out</span>
             </button>
             <button onClick={() => setActiveAction('REGISTER')} className="group p-8 bg-slate-800 rounded-[2rem] hover:scale-105 transition-all border border-slate-700 flex flex-col items-center gap-4">
               <svg className="h-10 w-10" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M18 9v3m0 0v3m0-3h3m-3 0h-3m-2-5a4 4 0 11-8 0 4 4 0 018 0zM3 20a6 6 0 0112 0v1H3v-1z" /></svg>
-              <span className="font-black uppercase tracking-widest text-[10px]">New Enrollment</span>
+              <span className="font-black uppercase tracking-widest text-[10px]">Enrollment</span>
             </button>
           </div>
         ) : (
           <div className="space-y-8">
             {activeAction === 'REGISTER' && capturedPhoto ? (
-              <div className="bg-slate-800 p-8 rounded-[2.5rem] border border-slate-700 space-y-6">
+              <div className="bg-slate-800 p-8 rounded-[2.5rem] border border-slate-700 space-y-6 animate-in zoom-in-95">
                  <div className="flex items-center gap-4">
                    <img src={capturedPhoto} className="w-20 h-20 rounded-2xl object-cover ring-4 ring-indigo-500/20" />
                    <div>
-                     <h3 className="font-black text-xl text-white">Finalize Identity</h3>
-                     <p className="text-xs text-slate-400">Database Ready</p>
+                     <h3 className="font-black text-xl text-white">Identity Details</h3>
+                     <p className="text-xs text-slate-400">Captured: {new Date().toLocaleTimeString()}</p>
                    </div>
                  </div>
                  <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                   <input value={regName} onChange={e => setRegName(e.target.value)} placeholder="Full Name" className="w-full bg-slate-900 border border-slate-700 px-6 py-4 rounded-2xl font-bold text-sm outline-none focus:border-indigo-500" />
+                   <input value={regName} onChange={e => setRegName(e.target.value)} placeholder="Staff Name" className="w-full bg-slate-900 border border-slate-700 px-6 py-4 rounded-2xl font-bold text-sm outline-none focus:border-indigo-500" />
                    <input value={regEmployeeId} onChange={e => setRegEmployeeId(e.target.value)} placeholder="Employee ID" className="w-full bg-slate-900 border border-slate-700 px-6 py-4 rounded-2xl font-bold text-sm outline-none focus:border-indigo-500" />
                  </div>
-                 <button onClick={handleRegister} className="w-full py-5 bg-indigo-600 text-white rounded-2xl font-black text-lg hover:bg-indigo-700 transition-all">Enroll to MongoDB</button>
+                 <button 
+                  onClick={handleRegister} 
+                  disabled={status.type === 'loading' || !regName || !regEmployeeId}
+                  className="w-full py-5 bg-indigo-600 text-white rounded-2xl font-black text-lg hover:bg-indigo-700 transition-all disabled:opacity-50 flex items-center justify-center gap-2"
+                >
+                  {status.type === 'loading' && <div className="h-4 w-4 border-2 border-white border-t-transparent rounded-full animate-spin"></div>}
+                  {status.type === 'loading' ? 'Processing...' : 'Complete Enrollment'}
+                </button>
+                <button onClick={() => setCapturedPhoto(null)} className="w-full text-xs text-slate-500 uppercase font-black hover:text-white transition-colors">Retake Photo</button>
               </div>
             ) : (
               <div className="bg-slate-800 p-8 rounded-[2.5rem] border border-slate-700 overflow-hidden relative shadow-2xl">
+                <div className="flex justify-between items-center mb-4">
+                  <h2 className="text-xs font-black uppercase tracking-widest text-indigo-400">{activeAction === 'REGISTER' ? 'New Enrollment Scan' : 'Identity Verification'}</h2>
+                  <button onClick={() => setActiveAction(null)} className="text-slate-500 hover:text-white"><svg className="h-6 w-6" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" /></svg></button>
+                </div>
                 <Camera onCapture={activeAction === 'REGISTER' ? setCapturedPhoto : handleAttendanceScan} isRegistering={activeAction === 'REGISTER'} />
-                {status.type !== 'idle' && (
-                   <div className="mt-6 p-4 rounded-xl bg-indigo-500/10 text-center border border-indigo-500/20">
-                     <p className="font-black text-sm uppercase tracking-widest">{status.message}</p>
-                   </div>
-                )}
+              </div>
+            )}
+            
+            {status.type !== 'idle' && (
+              <div className={`p-4 rounded-2xl text-center border animate-in slide-in-from-top-4 ${
+                status.type === 'success' ? 'bg-emerald-500/10 border-emerald-500/20 text-emerald-400' : 
+                status.type === 'error' ? 'bg-red-500/10 border-red-500/20 text-red-400' : 
+                'bg-indigo-500/10 border-indigo-500/20 text-indigo-400'
+              }`}>
+                <p className="font-black text-sm uppercase tracking-widest">{status.message}</p>
               </div>
             )}
           </div>
         )}
       </div>
-      <footer className="mt-12 text-slate-600 font-bold text-[10px] uppercase tracking-[0.3em]">
-        Cloud Persisted via MongoDB Atlas
+
+      {!isDBConnected && (
+        <div className="fixed top-6 bg-red-600 text-white px-6 py-2 rounded-full text-[10px] font-black uppercase tracking-widest shadow-2xl animate-bounce">
+          Database Connection Error: Check Atlas Config
+        </div>
+      )}
+
+      <footer className="mt-12 text-slate-600 font-bold text-[10px] uppercase tracking-[0.3em] text-center">
+        Cloud Security Active • VisionCheck AI
       </footer>
     </div>
   );
