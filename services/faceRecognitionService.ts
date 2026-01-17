@@ -41,7 +41,11 @@ export const recognizeFaceLocal = async (
   await initModels();
 
   const img = await base64ToImage(currentPhoto);
-  const detection = await (faceapi as any).detectSingleFace(img)
+  
+  // Use a lower minConfidence (0.35) to allow detection in low light/blur
+  const detectionOptions = new (faceapi as any).SsdMobilenetv1Options({ minConfidence: 0.35 });
+  
+  const detection = await (faceapi as any).detectSingleFace(img, detectionOptions)
     .withFaceLandmarks()
     .withFaceDescriptor();
 
@@ -51,7 +55,7 @@ export const recognizeFaceLocal = async (
       name: '', 
       confidence: 0, 
       wearingMask: false, 
-      message: "No face detected in the frame. Ensure good lighting." 
+      message: "No face detected. Try increasing light or holding still." 
     };
   }
 
@@ -80,17 +84,20 @@ export const recognizeFaceLocal = async (
     }
   }
 
-  // Threshold for matching: < 0.6 is generally considered a match for SSD Mobilenet
-  const threshold = 0.55;
+  // Adjusted Threshold: 0.68 (More lenient for challenging environments)
+  // Higher distance threshold = easier to match but higher risk of false positives.
+  const threshold = 0.68;
   const recognized = bestMatch.distance < threshold;
-  const confidence = 1 - bestMatch.distance;
+  
+  // Normalized confidence for UI display
+  const confidence = Math.max(0, 1 - (bestMatch.distance / threshold));
 
   return {
     recognized,
     name: recognized ? bestMatch.name : '',
     confidence: recognized ? confidence : 0,
     wearingMask: false, 
-    message: recognized ? "Identity Verified" : "Face not found in database",
+    message: recognized ? "Identity Verified" : "Face not recognized. Adjust lighting.",
     descriptor: Array.from(currentDescriptor)
   };
 };
