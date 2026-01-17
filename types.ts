@@ -7,6 +7,8 @@ export interface User {
   photo: string; // Base64 string
   descriptor?: number[]; // 128-float vector for local matching
   registeredAt: number;
+  isApproved: boolean; // For admin approval workflow
+  registrationStatus?: 'PENDING' | 'APPROVED' | 'REJECTED';
 }
 
 export type AttendanceType = 'CHECK_IN' | 'CHECK_OUT';
@@ -15,7 +17,7 @@ export interface AppPolicy {
   enforceShiftDuration: boolean;
   requiredHours: number;
   dailyBypassSecret: string;
-  admin2FASecret: string; // New field for 2FA
+  admin2FASecret: string;
 }
 
 export interface AttendanceRecord {
