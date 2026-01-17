@@ -389,6 +389,15 @@ const EmployeeTerminal: React.FC = () => {
                    <button onClick={() => { setActiveAction(null); setRegistrationStep('FACE'); setCapturedData(null); setRegName(''); setRegEmployeeId(''); setRegRole(''); setStatus({ type: 'idle', message: '' }); }} className="text-slate-600 text-[8px] font-black uppercase tracking-[0.4em] hover:text-white transition-all text-center">Cancel & Restart</button>
                  </div>
               </div>
+            ) : locationPermission !== 'GRANTED' && (activeAction === 'CHECK_IN' || activeAction === 'CHECK_OUT') ? (
+              <div className="text-center space-y-6 animate-in fade-in duration-500">
+                <div className="text-6xl">📍</div>
+                <h3 className="text-xl font-black italic tracking-tight text-white">Awaiting Location Access</h3>
+                <p className="text-slate-400 text-xs">Please grant location permission to proceed with face scanning</p>
+                <button onClick={() => handleAttendanceStart()} className="px-8 py-4 bg-emerald-600 text-white rounded-xl font-black text-[9px] uppercase tracking-[0.3em] shadow-lg hover:bg-emerald-500 transition-all">
+                  Grant Location Now
+                </button>
+              </div>
             ) : (
               <div className="w-full flex flex-col items-center">
                 <div className="w-full flex justify-between items-center mb-4 px-2">
