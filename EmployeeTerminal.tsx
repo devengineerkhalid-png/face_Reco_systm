@@ -34,6 +34,8 @@ const EmployeeTerminal: React.FC = () => {
   const [overrideInput, setOverrideInput] = useState('');
   const [overrideError, setOverrideError] = useState<string | null>(null);
   const [pendingCheckoutData, setPendingCheckoutData] = useState<{ userId: string, userName: string, confidence: number } | null>(null);
+  const [locationPermission, setLocationPermission] = useState<'UNKNOWN' | 'GRANTED' | 'DENIED'>('UNKNOWN');
+  const [showLocationPrompt, setShowLocationPrompt] = useState(false);
 
   // Status-driven human voice triggers
   useEffect(() => {
@@ -81,8 +83,48 @@ const EmployeeTerminal: React.FC = () => {
     return new Date(timestamp).toDateString() === new Date().toDateString();
   };
 
+  const requestLocationPermission = async () => {
+    return new Promise<{ latitude: number, longitude: number } | undefined>((resolve) => {
+      if (!navigator.geolocation) {
+        setStatus({ type: 'error', message: 'Geolocation not supported on this device.' });
+        setLocationPermission('DENIED');
+        resolve(undefined);
+        return;
+      }
+      navigator.geolocation.getCurrentPosition(
+        (position) => {
+          setLocationPermission('GRANTED');
+          setStatus({ type: 'success', message: 'Location Access Granted ✓' });
+          resolve({ latitude: position.coords.latitude, longitude: position.coords.longitude });
+        },
+        (error) => {
+          setLocationPermission('DENIED');
+          setStatus({ type: 'error', message: 'Location Access Denied - Required for Security' });
+          soundService.playError();
+          resolve(undefined);
+        },
+        { timeout: 5000, enableHighAccuracy: true }
+      );
+    });
+  };
+
+  const handleAttendanceStart = async () => {
+    if (!activeAction || activeAction === 'REGISTER') return;
+    if (locationPermission === 'UNKNOWN') {
+      setShowLocationPrompt(true);
+    } else if (locationPermission === 'GRANTED') {
+      setShowLocationPrompt(false);
+    } else {
+      setStatus({ type: 'error', message: 'Location permission required for attendance.' });
+    }
+  };
+
   const handleAttendanceScan = async (data: {image: string, video?: string}) => {
     if (!activeAction || activeAction === 'REGISTER' || activeAction === 'BIO_SCAN' || showOverride) return;
+    if (locationPermission !== 'GRANTED') {
+      setStatus({ type: 'error', message: 'Location permission required. Request permission first.' });
+      return;
+    }
     setStatus({ type: 'loading', message: 'Matching Neural Profile...' });
     try {
       const result = await recognizeFaceLocal(data.image, users);
@@ -255,6 +297,26 @@ const EmployeeTerminal: React.FC = () => {
         </div>
       )}
 
+      {showLocationPrompt && (
+        <div className="fixed inset-0 bg-black/90 backdrop-blur-2xl z-[100] flex items-center justify-center p-4 animate-in fade-in duration-300">
+           <div className="glass neon-border-emerald p-8 rounded-3xl w-full max-w-xs text-center space-y-6 shadow-2xl">
+              <div className="space-y-3">
+                <div className="text-4xl">📍</div>
+                <h3 className="text-xl font-black italic tracking-tight">Location Verification</h3>
+                <p className="text-slate-400 text-[9px] font-black uppercase tracking-[0.4em]">GEOLOCATION SECURITY REQUIRED</p>
+              </div>
+              <p className="text-slate-300 text-xs leading-relaxed">This system requires your office location to verify check-in/out authenticity. Your GPS coordinates will be recorded for security purposes.</p>
+              <div className="grid grid-cols-2 gap-3">
+                <button onClick={() => { setActiveAction(null); setShowLocationPrompt(false); }} className="py-3 bg-white/5 text-slate-400 rounded-xl font-black text-[8px] uppercase tracking-widest hover:bg-white/10 transition-all">Cancel</button>
+                <button onClick={async () => {
+                  await requestLocationPermission();
+                  setShowLocationPrompt(false);
+                }} className="py-3 bg-emerald-600 text-white rounded-xl font-black text-[8px] uppercase tracking-widest shadow-lg shadow-emerald-600/20 hover:bg-emerald-500 transition-all">Grant Access</button>
+              </div>
+           </div>
+        </div>
+      )}
+
       <div className="w-full max-w-md flex flex-col items-center justify-center flex-1 space-y-8 relative z-10">
         <header className="text-center space-y-3 flex flex-col items-center animate-in fade-in duration-1000">
           <div className="inline-flex items-center gap-2 bg-white/[0.04] backdrop-blur-2xl px-3 py-1 rounded-full border border-white/10 shadow-sm">
@@ -282,14 +344,14 @@ const EmployeeTerminal: React.FC = () => {
         {!activeAction ? (
           <div className="w-full flex flex-col items-center gap-6 animate-in slide-in-from-bottom-8 duration-700">
             <div className="grid grid-cols-2 gap-4 w-full">
-              <button onClick={() => setActiveAction('CHECK_IN')} className="group relative aspect-square bg-[#4f46e5] rounded-[2.5rem] transition-all flex flex-col items-center justify-center gap-4 border border-white/10 shadow-lg hover:scale-[1.03] active:scale-[0.98] overflow-hidden">
+              <button onClick={() => { setActiveAction('CHECK_IN'); handleAttendanceStart(); }} className="group relative aspect-square bg-[#4f46e5] rounded-[2.5rem] transition-all flex flex-col items-center justify-center gap-4 border border-white/10 shadow-lg hover:scale-[1.03] active:scale-[0.98] overflow-hidden">
                  <div className="w-12 h-12 bg-white/10 backdrop-blur-xl rounded-2xl flex items-center justify-center border border-white/20">
                    <svg className="h-6 w-6 text-white" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={3}><path strokeLinecap="round" strokeLinejoin="round" d="M10 19l-7-7m0 0l7-7m-7 7h18" /></svg>
                  </div>
                  <p className="font-black uppercase tracking-[0.15em] text-white text-[10px] md:text-xs leading-tight">Shift<br/>In</p>
               </button>
 
-              <button onClick={() => setActiveAction('CHECK_OUT')} className="group relative aspect-square bg-[#e11d48] rounded-[2.5rem] transition-all flex flex-col items-center justify-center gap-4 border border-white/10 shadow-lg hover:scale-[1.03] active:scale-[0.98] overflow-hidden">
+              <button onClick={() => { setActiveAction('CHECK_OUT'); handleAttendanceStart(); }} className="group relative aspect-square bg-[#e11d48] rounded-[2.5rem] transition-all flex flex-col items-center justify-center gap-4 border border-white/10 shadow-lg hover:scale-[1.03] active:scale-[0.98] overflow-hidden">
                  <div className="w-12 h-12 bg-white/10 backdrop-blur-xl rounded-2xl flex items-center justify-center border border-white/20">
                    <svg className="h-6 w-6 text-white" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={3}><path strokeLinecap="round" strokeLinejoin="round" d="M14 5l7 7m0 0l-7 7m7-7H3" /></svg>
                  </div>

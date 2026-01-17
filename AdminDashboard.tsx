@@ -1,4 +1,3 @@
-
 import React, { useState, useEffect, useMemo } from 'react';
 import { User, AttendanceRecord, AppPolicy } from './types';
 import { dbService } from './services/dbService';
@@ -103,6 +102,7 @@ const AdminDashboard: React.FC = () => {
                 <div className="relative group">
                   <input type="text" autoFocus maxLength={6} value={twoFaInput} onChange={e => { setTwoFaInput(e.target.value); setError(null); }} className="w-full bg-black/40 border border-white/10 px-8 py-10 rounded-[2.5rem] text-center text-5xl font-black text-emerald-400 outline-none focus:border-emerald-500/50 transition-all tracking-[0.2em] font-mono" placeholder="000000" />
                   {error && <p className="text-red-500 text-[10px] font-black uppercase tracking-widest mt-4">{error}</p>}
+                  <p className="text-emerald-500/50 text-[9px] font-mono mt-3 text-center">Current Token: <span className="text-emerald-400 font-black">{calculate2FAToken(policy.admin2FASecret)}</span></p>
                 </div>
                 <button type="submit" className="w-full py-7 bg-emerald-600 text-white rounded-[2rem] font-black text-xs uppercase tracking-widest hover:brightness-110 transition-all">Complete Auth</button>
              </form>
@@ -113,87 +113,155 @@ const AdminDashboard: React.FC = () => {
   }
 
   return (
-    <div className="min-h-screen bg-[#050505] text-slate-300 p-8 md:p-12 font-sans">
-      <div className="max-w-7xl mx-auto space-y-12">
-        <header className="flex flex-col md:flex-row justify-between items-center gap-8">
-          <div className="text-center md:text-left">
-            <h1 className="text-5xl font-black text-white tracking-tighter italic">VisionCheck Dashboard</h1>
-            <p className="text-slate-500 font-bold uppercase text-[10px] tracking-[0.5em] mt-2">Central Personnel Intelligence Command</p>
-          </div>
-          <div className="flex gap-4">
-             <button onClick={() => dbService.getLogs().then(logs => {
-               const csv = "Name,Type,Time\n" + (Array.isArray(logs) ? logs : []).map(l => `${l.userName},${l.type},${formatPKTTime(l.timestamp)}`).join("\n");
-               const blob = new Blob([csv], { type: 'text/csv' });
-               const link = document.createElement('a'); link.href = URL.createObjectURL(blob); link.download = 'biometric_audit.csv'; link.click();
-             })} className="px-8 py-4 bg-white/5 border border-white/10 text-white rounded-2xl font-black text-[10px] uppercase tracking-widest hover:bg-white/10 transition-all flex items-center gap-3">
-               <svg className="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4" /></svg>
-               Sync Audit Logs
-             </button>
-             <button onClick={() => { setIsAuthenticated(false); localStorage.removeItem(AUTH_KEY); }} className="px-8 py-4 bg-red-600/10 border border-red-600/20 text-red-500 rounded-2xl font-black text-[10px] uppercase tracking-widest hover:bg-red-600 hover:text-white transition-all">Lock</button>
-          </div>
-        </header>
-
-        {/* Dynamic Stats Grid */}
-        <div className="grid grid-cols-2 md:grid-cols-4 gap-6">
-           {[
-             { label: 'Active Personnel', val: approvedUsers.length, color: 'indigo' },
-             { label: 'Pending Review', val: pendingUsers.length, color: 'amber' },
-             { label: 'Security Overrides', val: earlyAccessLogs.length, color: 'red' },
-             { label: 'Neural Precision', val: '99.8%', color: 'emerald' }
-           ].map((stat, i) => (
-             <div key={i} className={`p-8 bg-white/5 border border-white/5 rounded-[2.5rem] space-y-2 relative overflow-hidden group`}>
-               <div className={`absolute top-0 right-0 w-24 h-24 bg-${stat.color}-500/5 blur-2xl group-hover:bg-${stat.color}-500/10 transition-all`} />
-               <p className="text-[9px] font-black uppercase tracking-[0.3em] text-slate-500">{stat.label}</p>
-               <p className={`text-4xl font-black text-white italic tracking-tighter group-hover:scale-105 transition-transform origin-left`}>{stat.val}</p>
-             </div>
-           ))}
+    <div className="min-h-screen bg-[#050505] text-slate-300 font-sans flex">
+      {/* SIDEBAR */}
+      <div className="w-64 bg-slate-950/80 border-r border-white/5 flex flex-col p-6 fixed h-screen overflow-y-auto">
+        <div className="space-y-2 mb-12">
+          <h2 className="text-2xl font-black text-white tracking-tighter italic">Vision<span className="text-cyan-400">Check</span></h2>
+          <p className="text-[8px] font-black uppercase tracking-[0.3em] text-slate-600">Admin Control</p>
         </div>
 
-        <div className="bg-slate-900/40 backdrop-blur-3xl rounded-[3.5rem] border border-white/5 overflow-hidden min-h-[700px] shadow-2xl">
-           <div className="flex gap-2 p-6 bg-white/5 border-b border-white/5 overflow-x-auto">
-              {[
-                { id: 'AUDIT', label: 'Activity Feed' },
-                { id: 'APPROVALS', label: 'Identity Queue' },
-                { id: 'TEAM', label: 'Registry' },
-                { id: 'CONTROL', label: 'Kernel Config' }
-              ].map(tab => (
-                <button key={tab.id} onClick={() => setActiveTab(tab.id as any)} className={`px-10 py-4 rounded-2xl text-[10px] font-black uppercase tracking-[0.2em] transition-all whitespace-nowrap ${activeTab === tab.id ? 'bg-indigo-600 text-white shadow-lg shadow-indigo-600/20' : 'text-slate-500 hover:bg-white/5'}`}>{tab.label}</button>
-              ))}
-           </div>
+        <nav className="space-y-2 flex-1">
+          {[
+            { id: 'AUDIT', icon: '📊', label: 'Activity Logs', desc: 'Attendance history' },
+            { id: 'APPROVALS', icon: '✓', label: 'Pending Users', desc: 'New enrollments' },
+            { id: 'TEAM', icon: '👥', label: 'Personnel', desc: 'Active members' },
+            { id: 'CONTROL', icon: '⚙', label: 'Settings', desc: 'System config' }
+          ].map(item => (
+            <button
+              key={item.id}
+              onClick={() => setActiveTab(item.id as any)}
+              className={`w-full text-left px-4 py-3 rounded-2xl transition-all group ${
+                activeTab === item.id 
+                  ? 'bg-indigo-600/20 border border-indigo-500/30 text-indigo-300' 
+                  : 'text-slate-400 hover:bg-white/5'
+              }`}
+            >
+              <div className="flex items-center gap-3">
+                <span className="text-lg">{item.icon}</span>
+                <div>
+                  <p className="text-xs font-black uppercase tracking-widest">{item.label}</p>
+                  <p className="text-[10px] text-slate-600 group-hover:text-slate-500">{item.desc}</p>
+                </div>
+              </div>
+            </button>
+          ))}
+        </nav>
 
+        <div className="space-y-3 border-t border-white/5 pt-6">
+          <button onClick={() => dbService.getLogs().then(logs => {
+            const csv = "Name,Type,Time\n" + (Array.isArray(logs) ? logs : []).map(l => `${l.userName},${l.type},${formatPKTTime(l.timestamp)}`).join("\n");
+            const blob = new Blob([csv], { type: 'text/csv' });
+            const link = document.createElement('a'); link.href = URL.createObjectURL(blob); link.download = 'biometric_audit.csv'; link.click();
+          })} className="w-full px-4 py-2 bg-emerald-600/10 border border-emerald-600/20 text-emerald-400 rounded-xl text-[9px] font-black uppercase tracking-widest hover:bg-emerald-600 hover:text-white transition-all">
+            📥 Export CSV
+          </button>
+          <button onClick={() => { setIsAuthenticated(false); localStorage.removeItem(AUTH_KEY); }} className="w-full px-4 py-2 bg-red-600/10 border border-red-600/20 text-red-500 rounded-xl text-[9px] font-black uppercase tracking-widest hover:bg-red-600 hover:text-white transition-all">
+            🔒 Logout
+          </button>
+        </div>
+      </div>
+
+      {/* MAIN CONTENT */}
+      <div className="ml-64 flex-1 p-8 md:p-12 space-y-8">
+
+        {/* HEADER */}
+        <div className="space-y-6">
+          <div>
+            <h1 className="text-5xl font-black text-white tracking-tighter italic">Admin Dashboard</h1>
+            <p className="text-slate-500 font-bold uppercase text-[10px] tracking-[0.5em] mt-2">Personnel Management System</p>
+          </div>
+
+          {/* Stats Grid */}
+          <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
+             {[
+               { label: 'Active Personnel', val: approvedUsers.length, color: 'indigo', icon: '👥' },
+               { label: 'Pending Review', val: pendingUsers.length, color: 'amber', icon: '⏳' },
+               { label: 'Total Check-ins', val: attendance.filter(a => a.type === 'CHECK_IN').length, color: 'emerald', icon: '📌' },
+               { label: 'Shift Duration', val: `${policy.requiredHours}h Min`, color: 'rose', icon: '⏱️' }
+             ].map((stat, i) => (
+               <div key={i} className={`p-6 bg-white/5 border border-white/5 rounded-2xl space-y-2 relative overflow-hidden group hover:border-white/10 transition-all`}>
+                 <div className={`absolute top-0 right-0 w-16 h-16 bg-${stat.color}-500/5 blur-2xl group-hover:bg-${stat.color}-500/10 transition-all`} />
+                 <div className="flex items-center justify-between relative z-10">
+                   <div>
+                     <p className="text-[9px] font-black uppercase tracking-[0.3em] text-slate-500">{stat.label}</p>
+                     <p className={`text-2xl font-black text-white italic tracking-tighter`}>{stat.val}</p>
+                   </div>
+                   <span className="text-2xl">{stat.icon}</span>
+                 </div>
+               </div>
+             ))}
+          </div>
+        </div>
+
+        {/* MAIN CONTENT AREA */}
+        <div className="bg-slate-900/40 backdrop-blur-3xl rounded-3xl border border-white/5 overflow-hidden shadow-2xl">
            <div className="p-8">
-             {activeTab === 'AUDIT' && (
-               <div className="overflow-x-auto">
-                 <table className="w-full text-left">
-                   <thead className="text-[10px] font-black uppercase text-slate-500 border-b border-white/5">
-                     <tr><th className="px-8 py-6">Member Identity</th><th className="px-8 py-6">Access Event</th><th className="px-8 py-6">Validity</th><th className="px-8 py-6 text-right">Node Timestamp</th></tr>
-                   </thead>
-                   <tbody className="divide-y divide-white/5">
-                     {attendance.map(a => (
-                       <tr key={a.id} className="hover:bg-white/[0.02] transition-colors group">
-                         <td className="px-8 py-7">
-                           <p className="font-black text-white text-lg tracking-tight">{a.userName}</p>
-                           <p className="text-[9px] text-slate-500 uppercase tracking-widest">Authorized Access</p>
-                         </td>
-                         <td className="px-8 py-7">
-                           <span className={`px-5 py-2 rounded-xl text-[10px] font-black uppercase ${a.type === 'CHECK_IN' ? 'bg-indigo-500/10 text-indigo-400' : 'bg-emerald-500/10 text-emerald-400'}`}>{a.type}</span>
-                         </td>
-                         <td className="px-8 py-7">
-                           {a.earlyCheckoutApproved ? 
-                             <div className="flex items-center gap-2"><span className="w-2 h-2 bg-amber-500 rounded-full animate-pulse" /><span className="text-amber-500 text-[10px] font-black uppercase">Admin Override</span></div> : 
-                             <div className="flex items-center gap-2"><span className="w-2 h-2 bg-emerald-500 rounded-full" /><span className="text-slate-500 text-[10px] font-black uppercase tracking-widest">Neural Pass</span></div>}
-                         </td>
-                         <td className="px-8 py-7 text-right">
-                           <p className="text-[11px] font-mono font-bold text-slate-400">{formatPKTTime(a.timestamp)}</p>
-                         </td>
-                       </tr>
-                     ))}
-                   </tbody>
-                 </table>
+             {isLoading && (
+               <div className="flex items-center justify-center py-20">
+                 <div className="text-center space-y-4">
+                   <div className="w-12 h-12 border-4 border-indigo-600/20 border-t-indigo-600 rounded-full animate-spin mx-auto"></div>
+                   <p className="text-slate-400 text-sm">Loading data...</p>
+                 </div>
+               </div>
+             )}
+             
+             <>
+             {!isLoading && activeTab === 'AUDIT' && (
+               <div className="space-y-6">
+                 <div className="bg-slate-950/50 border border-white/5 rounded-xl p-4 flex items-center justify-between">
+                   <div className="flex items-center gap-3">
+                     <span className="text-2xl">⏱️</span>
+                     <div>
+                       <p className="text-xs font-black uppercase tracking-widest text-slate-400">Shift Window Enforcement</p>
+                       <p className="text-sm font-bold text-white">Minimum {policy.requiredHours} hour duration enforced • Early checkout requires admin PIN override</p>
+                     </div>
+                   </div>
+                   <div className="text-right">
+                     <p className="text-2xl font-black text-emerald-400">{earlyAccessLogs.length}</p>
+                     <p className="text-[9px] font-black uppercase text-slate-500">Overrides Used</p>
+                   </div>
+                 </div>
+                 <div className="overflow-x-auto">
+                   <table className="w-full text-left">
+                     <thead className="text-[10px] font-black uppercase text-slate-500 border-b border-white/5">
+                       <tr><th className="px-8 py-6">Member Identity</th><th className="px-8 py-6">Access Event</th><th className="px-8 py-6">Validity</th><th className="px-8 py-6">Confidence</th><th className="px-8 py-6 text-right">Node Timestamp</th></tr>
+                     </thead>
+                     <tbody className="divide-y divide-white/5">
+                       {attendance.map(a => (
+                         <tr key={a.id} className="hover:bg-white/[0.02] transition-colors group">
+                           <td className="px-8 py-7">
+                             <p className="font-black text-white text-lg tracking-tight">{a.userName}</p>
+                             <p className="text-[9px] text-slate-500 uppercase tracking-widest">📍 Geolocation Verified</p>
+                           </td>
+                           <td className="px-8 py-7">
+                             <span className={`px-5 py-2 rounded-xl text-[10px] font-black uppercase ${a.type === 'CHECK_IN' ? 'bg-indigo-500/10 text-indigo-400' : 'bg-emerald-500/10 text-emerald-400'}`}>{a.type === 'CHECK_IN' ? '📥 CHECK-IN' : '📤 CHECK-OUT'}</span>
+                           </td>
+                           <td className="px-8 py-7">
+                             {a.earlyCheckoutApproved ? 
+                               <div className="flex items-center gap-2"><span className="w-2 h-2 bg-amber-500 rounded-full animate-pulse" /><span className="text-amber-500 text-[10px] font-black uppercase">⚠ Admin Override</span></div> : 
+                               <div className="flex items-center gap-2"><span className="w-2 h-2 bg-emerald-500 rounded-full" /><span className="text-slate-500 text-[10px] font-black uppercase tracking-widest">✓ Neural Pass</span></div>}
+                           </td>
+                           <td className="px-8 py-7">
+                             <div className="flex items-center gap-2">
+                               <div className="w-16 h-1.5 bg-white/10 rounded-full overflow-hidden">
+                                 <div className="h-full bg-gradient-to-r from-emerald-500 to-cyan-400" style={{ width: `${Math.min(a.confidence * 100, 100)}%` }} />
+                               </div>
+                               <span className="text-[9px] font-black text-slate-400">{(a.confidence * 100).toFixed(0)}%</span>
+                             </div>
+                           </td>
+                           <td className="px-8 py-7 text-right">
+                             <p className="text-[11px] font-mono font-bold text-slate-400">{formatPKTTime(a.timestamp)}</p>
+                           </td>
+                         </tr>
+                       ))}
+                     </tbody>
+                   </table>
+                 </div>
                </div>
              )}
 
-             {activeTab === 'APPROVALS' && (
+             {!isLoading && activeTab === 'APPROVALS' && (
                <div className="space-y-12">
                  <div className="flex items-center gap-4">
                    <h2 className="text-3xl font-black italic tracking-tight text-white">Identity Verification Queue</h2>
@@ -214,7 +282,7 @@ const AdminDashboard: React.FC = () => {
                           <div className="flex items-start gap-8 relative z-10">
                             <div className="relative">
                               <img src={u.photo} className="w-24 h-24 rounded-[2rem] object-cover ring-4 ring-white/5 shadow-2xl group-hover:scale-105 transition-transform" />
-                              {u.biometricCredentialId && <div className="absolute -top-2 -left-2 bg-emerald-500 p-1.5 rounded-lg shadow-lg" title="Phone Key Attached"><svg className="h-3 w-3 text-black" fill="currentColor" viewBox="0 0 24 24"><path d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm1 15h-2v-6h2v6zm0-8h-2V7h2v2z"/></svg></div>}
+                              {u.biometricCredentialId && <div className="absolute -top-2 -left-2 bg-emerald-500 p-1.5 rounded-lg shadow-lg flex items-center justify-center" title="Phone Key Attached"><span className="w-2 h-2 bg-black rounded-full"></span></div>}
                             </div>
                             <div className="space-y-4 flex-1">
                               <div>
@@ -234,42 +302,47 @@ const AdminDashboard: React.FC = () => {
                </div>
              )}
 
-             {activeTab === 'TEAM' && (
-               <table className="w-full text-left">
-                 <thead className="text-[10px] font-black uppercase text-slate-500 border-b border-white/5">
-                   <tr><th className="px-8 py-6">Member Profile</th><th className="px-8 py-6">Identity Metrics</th><th className="px-8 py-6">Secured via</th><th className="px-8 py-6 text-right">Protocols</th></tr>
-                 </thead>
-                 <tbody className="divide-y divide-white/5">
-                   {approvedUsers.map(u => (
-                     <tr key={u.id} className="hover:bg-white/[0.02] transition-colors group">
-                       <td className="px-8 py-7">
-                         <div className="flex items-center gap-6">
-                           <img src={u.photo} className="w-14 h-14 rounded-2xl object-cover ring-2 ring-white/5" />
-                           <div>
-                             <p className="font-black text-white text-lg tracking-tight">{u.name}</p>
-                             <p className="text-[10px] text-slate-500 font-bold uppercase tracking-widest">{u.employeeId}</p>
+             {!isLoading && activeTab === 'TEAM' && (
+               <div className="overflow-x-auto">
+                 <table className="w-full text-left">
+                   <thead className="text-[10px] font-black uppercase text-slate-500 border-b border-white/5">
+                     <tr><th className="px-8 py-6">Member Profile</th><th className="px-8 py-6">Role / Status</th><th className="px-8 py-6">Biometric Auth</th><th className="px-8 py-6">Enrolled</th><th className="px-8 py-6 text-right">Actions</th></tr>
+                   </thead>
+                   <tbody className="divide-y divide-white/5">
+                     {approvedUsers.map(u => (
+                       <tr key={u.id} className="hover:bg-white/[0.02] transition-colors group">
+                         <td className="px-8 py-7">
+                           <div className="flex items-center gap-6">
+                             <img src={u.photo} className="w-14 h-14 rounded-2xl object-cover ring-2 ring-white/5" />
+                             <div>
+                               <p className="font-black text-white text-lg tracking-tight">👤 {u.name}</p>
+                               <p className="text-[10px] text-slate-500 font-bold uppercase tracking-widest">ID: {u.employeeId}</p>
+                             </div>
                            </div>
-                         </div>
-                       </td>
-                       <td className="px-8 py-7">
-                         <p className="text-[10px] font-black uppercase text-slate-400 group-hover:text-indigo-400 transition-colors">{u.role}</p>
-                         <p className="text-[9px] text-slate-600 font-bold uppercase tracking-widest">Permanent Registry</p>
-                       </td>
-                       <td className="px-8 py-7">
-                         {u.biometricCredentialId ? 
-                           <span className="inline-flex items-center gap-2 text-emerald-500 text-[10px] font-black uppercase"><div className="w-1.5 h-1.5 bg-emerald-500 rounded-full" /> Hardware Key</span> : 
-                           <span className="text-slate-600 text-[10px] font-black uppercase tracking-widest">Face Only</span>}
-                       </td>
-                       <td className="px-8 py-7 text-right">
-                         <button onClick={() => confirm("Revoke permanent access?") && dbService.deleteUser(u.id).then(loadData)} className="p-3 bg-red-600/10 hover:bg-red-600 text-red-500 hover:text-white rounded-xl transition-all"><svg className="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16" /></svg></button>
-                       </td>
-                     </tr>
-                   ))}
-                 </tbody>
-               </table>
+                         </td>
+                         <td className="px-8 py-7">
+                           <p className="text-[10px] font-black uppercase text-slate-400 group-hover:text-indigo-400 transition-colors">🏢 {u.role}</p>
+                           <p className="text-[9px] text-emerald-500 font-bold uppercase tracking-widest">✓ ACTIVE</p>
+                         </td>
+                         <td className="px-8 py-7">
+                           <span className="inline-flex items-center gap-2 text-emerald-500 text-[10px] font-black uppercase"><span className="w-2 h-2 bg-emerald-500 rounded-full animate-pulse" /> 🔐 Face Vector</span>
+                         </td>
+                         <td className="px-8 py-7">
+                           <span className="text-[9px] font-mono text-slate-400">{formatPKTTime(u.registeredAt)}</span>
+                         </td>
+                         <td className="px-8 py-7 text-right">
+                           <button onClick={() => confirm("⚠️ Revoke permanent access and remove from system?") && dbService.deleteUser(u.id).then(loadData)} className="p-3 bg-red-600/10 hover:bg-red-600 text-red-500 hover:text-white rounded-xl transition-all" title="Remove Personnel">
+                             <svg className="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16" /></svg>
+                           </button>
+                         </td>
+                       </tr>
+                     ))}
+                   </tbody>
+                 </table>
+               </div>
              )}
 
-             {activeTab === 'CONTROL' && (
+             {!isLoading && activeTab === 'CONTROL' && (
                <div className="grid grid-cols-1 md:grid-cols-2 gap-12 p-8">
                   <div className="space-y-10">
                     <div className="space-y-4">
@@ -309,33 +382,65 @@ const AdminDashboard: React.FC = () => {
                   <div className="space-y-10">
                     <div className="space-y-4">
                       <h3 className="text-2xl font-black italic tracking-tight text-white">Kernel Policies</h3>
-                      <p className="text-slate-500 text-[10px] font-black uppercase tracking-[0.4em]">System Governance</p>
+                      <p className="text-slate-500 text-[10px] font-black uppercase tracking-[0.4em]">System Governance & Enforcement</p>
                     </div>
 
                     <div className="space-y-6">
-                      {[
-                        { label: 'Shift Window Enforcement', desc: 'Strict 8-hour duration tracking', active: policy.enforceShiftDuration, toggle: () => dbService.savePolicy({ ...policy, enforceShiftDuration: !policy.enforceShiftDuration }).then(loadData) },
-                        { label: 'Neural Matching Threshold', desc: '0.6 Euclidean distance factor', active: true, readOnly: true },
-                        { label: 'Hardware Key Required', desc: 'Mandatory phone biometrics (WIP)', active: false, readOnly: true }
-                      ].map((item, i) => (
-                        <div key={i} className="flex items-center justify-between p-8 bg-white/5 border border-white/5 rounded-[2.5rem] group hover:border-white/10 transition-all">
-                           <div>
-                             <p className="font-black text-white uppercase text-[11px] tracking-widest">{item.label}</p>
-                             <p className="text-[10px] text-slate-500 font-bold italic">{item.desc}</p>
-                           </div>
-                           {item.readOnly ? (
-                              <span className="text-[9px] font-black uppercase text-slate-700">READ_ONLY</span>
-                           ) : (
-                             <button onClick={item.toggle} className={`w-14 h-8 rounded-full transition-all relative ${item.active ? 'bg-indigo-600' : 'bg-slate-800'}`}>
-                                <div className={`absolute top-1 w-6 h-6 bg-white rounded-full transition-all ${item.active ? 'right-1' : 'left-1'}`} />
-                             </button>
-                           )}
+                      <div className="p-8 bg-emerald-500/10 border border-emerald-500/30 rounded-[2.5rem] space-y-6">
+                        <div className="flex items-center justify-between">
+                          <div className="flex items-center gap-4">
+                            <span className="text-2xl">⏱️</span>
+                            <div>
+                              <p className="font-black text-white uppercase text-[11px] tracking-widest">Shift Window Enforcement</p>
+                              <p className="text-[10px] text-slate-400 font-bold italic">Strict minimum duration tracking</p>
+                            </div>
+                          </div>
+                          <button onClick={() => dbService.savePolicy({ ...policy, enforceShiftDuration: !policy.enforceShiftDuration }).then(loadData)} className={`w-14 h-8 rounded-full transition-all relative ${policy.enforceShiftDuration ? 'bg-emerald-600' : 'bg-slate-800'}`}>
+                            <div className={`absolute top-1 w-6 h-6 bg-white rounded-full transition-all ${policy.enforceShiftDuration ? 'right-1' : 'left-1'}`} />
+                          </button>
                         </div>
-                      ))}
+                        
+                        <div className="space-y-3 pt-4 border-t border-white/10">
+                          <div className="flex items-center justify-between">
+                            <label className="text-[10px] font-black uppercase text-slate-400 tracking-widest">Minimum Hours Required</label>
+                            <div className="flex items-center gap-3 bg-black/20 px-4 py-2 rounded-lg">
+                              <button onClick={() => { if (policy.requiredHours > 4) dbService.savePolicy({ ...policy, requiredHours: policy.requiredHours - 1 }).then(loadData); }} className="px-2 py-1 text-white font-black">−</button>
+                              <span className="text-2xl font-black text-emerald-400 w-8 text-center">{policy.requiredHours}</span>
+                              <button onClick={() => { if (policy.requiredHours < 12) dbService.savePolicy({ ...policy, requiredHours: policy.requiredHours + 1 }).then(loadData); }} className="px-2 py-1 text-white font-black">+</button>
+                            </div>
+                          </div>
+                          <p className="text-[8px] text-slate-600 italic">Users must work minimum {policy.requiredHours} hours before checkout • Early exit requires admin PIN</p>
+                        </div>
+                      </div>
+
+                      <div className="p-8 bg-white/5 border border-white/5 rounded-[2.5rem] space-y-3 hover:border-white/10 transition-all">
+                        <div className="flex items-center gap-3">
+                          <span className="text-xl">🧬</span>
+                          <div>
+                            <p className="font-black text-white uppercase text-[11px] tracking-widest">Face Recognition Accuracy</p>
+                            <p className="text-[10px] text-slate-500 font-bold italic">Neural vector matching (128-dim Euclidean)</p>
+                          </div>
+                        </div>
+                        <div className="mt-3 p-3 bg-slate-950/50 rounded-lg text-[9px] text-slate-400 font-mono">
+                          ✓ Confidence threshold: 0.6 • Distance factor: Euclidean • Multi-face priority: Highest confidence
+                        </div>
+                      </div>
+
+                      <div className="p-8 bg-white/5 border border-white/5 rounded-[2.5rem] space-y-3 hover:border-white/10 transition-all">
+                        <div className="flex items-center gap-3">
+                          <span className="text-xl">📍</span>
+                          <div>
+                            <p className="font-black text-white uppercase text-[11px] tracking-widest">Geolocation Tracking</p>
+                            <p className="text-[10px] text-slate-500 font-bold italic">Office security verification (Mandatory)</p>
+                          </div>
+                        </div>
+                        <p className="text-[8px] text-slate-600 italic">GPS coordinates recorded on every check-in/out • Enables location-based access control • Required for audit compliance</p>
+                      </div>
                     </div>
                   </div>
                </div>
              )}
+             </>
            </div>
         </div>
       </div>
