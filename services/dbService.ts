@@ -1,7 +1,8 @@
 
-import { User, AttendanceRecord } from "../types";
+import { User, AttendanceRecord, AppPolicy } from "../types";
 
 const DESCRIPTOR_DELIMITER = "|#|";
+const POLICY_RECORD_ID = "__SYSTEM_POLICY__";
 
 const getEnv = (key: string, defaultValue: string = ''): string => {
   if (typeof (window as any).process === 'undefined' || !(window as any).process.env) return defaultValue;
@@ -51,9 +52,6 @@ const request = async (table: string, method: string = 'GET', body?: any, query:
   }
 };
 
-/**
- * Helper to extract descriptor from the photo string if it was packed
- */
 const unpackUser = (user: any): User => {
   if (user.photo && user.photo.includes(DESCRIPTOR_DELIMITER)) {
     const [photo, descriptorStr] = user.photo.split(DESCRIPTOR_DELIMITER);
@@ -66,9 +64,6 @@ const unpackUser = (user: any): User => {
   return user as User;
 };
 
-/**
- * Helper to pack descriptor into the photo string to avoid schema errors
- */
 const packUser = (user: User): any => {
   const { descriptor, ...rest } = user;
   if (descriptor) {
@@ -81,11 +76,45 @@ const packUser = (user: User): any => {
 };
 
 export const dbService = {
+  async getPolicy(): Promise<AppPolicy> {
+    const result = await request('users', 'GET', undefined, `?id=eq.${POLICY_RECORD_ID}`);
+    const defaultPolicy: AppPolicy = { enforceShiftDuration: true, requiredHours: 8, dailyBypassSecret: '1234' };
+    
+    if (Array.isArray(result) && result.length > 0) {
+      try {
+        const packedData = result[0].photo.split(DESCRIPTOR_DELIMITER)[1];
+        return JSON.parse(packedData) as AppPolicy;
+      } catch (e) {
+        return defaultPolicy;
+      }
+    }
+    return defaultPolicy;
+  },
+
+  async savePolicy(policy: AppPolicy): Promise<boolean> {
+    const packedPolicyRecord = {
+      id: POLICY_RECORD_ID,
+      name: "SYSTEM_POLICY",
+      employeeId: "SYSTEM",
+      role: "CONFIG",
+      photo: `POLICY_DATA${DESCRIPTOR_DELIMITER}${JSON.stringify(policy)}`,
+      registeredAt: Date.now()
+    };
+    
+    // UPSERT logic: check if exists
+    const check = await request('users', 'GET', undefined, `?id=eq.${POLICY_RECORD_ID}`);
+    const method = (Array.isArray(check) && check.length > 0) ? 'PATCH' : 'POST';
+    const query = method === 'PATCH' ? `?id=eq.${POLICY_RECORD_ID}` : '';
+    
+    const result = await request('users', method, packedPolicyRecord, query);
+    return !(result && typeof result === 'object' && result.error);
+  },
+
   async getUsers(): Promise<User[] | { error: string }> {
     const result = await request('users', 'GET', undefined, '?order=name.asc');
     if (result?.error) return result;
     const rawUsers = Array.isArray(result) ? result : [];
-    return rawUsers.map(unpackUser);
+    return rawUsers.filter(u => u.id !== POLICY_RECORD_ID).map(unpackUser);
   },
 
   async saveUser(user: User): Promise<true | string> {
@@ -98,13 +127,10 @@ export const dbService = {
   },
 
   async updateUser(userId: string, updates: Partial<User>): Promise<true | string> {
-    // If we're updating and we have a descriptor, we must pack it
     let packedUpdates = { ...updates };
     if (updates.photo || updates.descriptor) {
-      // We need the full user object to pack correctly, or we just handle partials
-      // For simplicity, if we have photo/descriptor updates, we handle them here
       if (updates.descriptor) {
-        const photo = updates.photo || ""; // This is risky if photo isn't provided
+        const photo = updates.photo || "";
         packedUpdates = {
           ...updates,
           photo: `${photo}${DESCRIPTOR_DELIMITER}${JSON.stringify(updates.descriptor)}`
@@ -112,7 +138,6 @@ export const dbService = {
         delete (packedUpdates as any).descriptor;
       }
     } else {
-      // Just simple metadata update, no biometrics involved
       delete (packedUpdates as any).descriptor;
     }
 

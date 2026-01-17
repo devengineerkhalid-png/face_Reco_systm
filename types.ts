@@ -11,6 +11,12 @@ export interface User {
 
 export type AttendanceType = 'CHECK_IN' | 'CHECK_OUT';
 
+export interface AppPolicy {
+  enforceShiftDuration: boolean;
+  requiredHours: number;
+  dailyBypassSecret: string;
+}
+
 export interface AttendanceRecord {
   id: string;
   userId: string;
@@ -22,6 +28,8 @@ export interface AttendanceRecord {
     latitude: number;
     longitude: number;
   };
+  earlyCheckoutApproved?: boolean;
+  overrideCodeUsed?: string;
 }
 
 export interface RecognitionResult {

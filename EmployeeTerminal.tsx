@@ -1,16 +1,16 @@
 
 import React, { useState, useEffect } from 'react';
-import { User, AttendanceRecord, AttendanceType } from './types';
+import { User, AttendanceRecord, AttendanceType, AppPolicy } from './types';
 import Camera from './components/Camera';
 import { recognizeFaceLocal, initModels } from './services/faceRecognitionService';
 import { dbService } from './services/dbService';
 
 const MS_PER_HOUR = 60 * 60 * 1000;
-const REQUIRED_SHIFT_HOURS = 8;
 
 const EmployeeTerminal: React.FC = () => {
   const [users, setUsers] = useState<User[]>([]);
   const [attendance, setAttendance] = useState<AttendanceRecord[]>([]);
+  const [policy, setPolicy] = useState<AppPolicy>({ enforceShiftDuration: true, requiredHours: 8, dailyBypassSecret: '1234' });
   const [activeAction, setActiveAction] = useState<AttendanceType | 'REGISTER' | null>(null);
   const [dbState, setDbState] = useState<'CONNECTING' | 'CONNECTED' | 'ERROR_CONFIG'>('CONNECTING');
   const [aiLoaded, setAiLoaded] = useState(false);
@@ -22,6 +22,9 @@ const EmployeeTerminal: React.FC = () => {
   const [tempDescriptor, setTempDescriptor] = useState<number[] | null>(null);
 
   const [status, setStatus] = useState<{ type: 'idle' | 'loading' | 'success' | 'error' | 'warning', message: string }>({ type: 'idle', message: '' });
+  const [showOverride, setShowOverride] = useState(false);
+  const [overrideInput, setOverrideInput] = useState('');
+  const [pendingCheckoutData, setPendingCheckoutData] = useState<{ userId: string, result: any } | null>(null);
 
   useEffect(() => {
     loadData();
@@ -39,6 +42,8 @@ const EmployeeTerminal: React.FC = () => {
 
   const loadData = async () => {
     try {
+      const fetchedPolicy = await dbService.getPolicy();
+      setPolicy(fetchedPolicy);
       const result = await dbService.getUsers();
       if (Array.isArray(result)) {
         setUsers(result);
@@ -55,6 +60,18 @@ const EmployeeTerminal: React.FC = () => {
 
   const isToday = (timestamp: number) => {
     return new Date(timestamp).toDateString() === new Date().toDateString();
+  };
+
+  const generateDailyPIN = () => {
+    // Deterministic PIN based on policy secret and date
+    const dateStr = new Date().toDateString();
+    let hash = 0;
+    const combined = dateStr + policy.dailyBypassSecret;
+    for (let i = 0; i < combined.length; i++) {
+      hash = (hash << 5) - hash + combined.charCodeAt(i);
+      hash |= 0;
+    }
+    return Math.abs(hash % 10000).toString().padStart(4, '0');
   };
 
   const handleAttendanceScan = async (data: {image: string, video?: string}) => {
@@ -90,51 +107,74 @@ const EmployeeTerminal: React.FC = () => {
             const checkInRecord = todayRecords.find(r => r.type === 'CHECK_IN')!;
             const elapsedHours = (Date.now() - checkInRecord.timestamp) / MS_PER_HOUR;
 
-            if (elapsedHours < REQUIRED_SHIFT_HOURS) {
-              const remaining = (REQUIRED_SHIFT_HOURS - elapsedHours).toFixed(1);
+            if (policy.enforceShiftDuration && elapsedHours < policy.requiredHours) {
+              const remaining = (policy.requiredHours - elapsedHours).toFixed(1);
               setStatus({ 
                 type: 'error', 
-                message: `Shift too short. Remaining: ${remaining}h` 
+                message: `Shift too short. Remaining: ${remaining}h. Manager required.` 
               });
+              setPendingCheckoutData({ userId: user.id, result });
+              setShowOverride(true);
               return;
             }
           }
 
-          setStatus({ type: 'loading', message: 'Verifying Location...' });
-          const location = await new Promise<{ latitude: number, longitude: number } | undefined>((res) => {
-            navigator.geolocation.getCurrentPosition(
-              (p) => res({ latitude: p.coords.latitude, longitude: p.coords.longitude }),
-              () => res(undefined),
-              { timeout: 3000 }
-            );
-          });
-
-          const newRecord: AttendanceRecord = {
-            id: crypto.randomUUID(),
-            userId: user.id,
-            userName: user.name,
-            timestamp: Date.now(),
-            confidence: result.confidence,
-            type: activeAction as AttendanceType,
-            location
-          };
-          
-          setStatus({ type: 'loading', message: 'Syncing Attendance...' });
-          const response = await dbService.saveLog(newRecord);
-          
-          if (response === true) {
-            setAttendance([newRecord, ...attendance]);
-            setStatus({ type: 'success', message: `Identity Confirmed: ${user.name}` });
-            setTimeout(() => setActiveAction(null), 3000);
-          } else {
-            setStatus({ type: 'error', message: `Database Sync Error: ${response}` });
-          }
+          finalizeAttendance(user.id, result.confidence, activeAction as AttendanceType);
         }
       } else {
         setStatus({ type: 'error', message: result.message || 'Identity Not Found' });
       }
     } catch (err: any) {
       setStatus({ type: 'error', message: 'Local AI Processing Error' });
+    }
+  };
+
+  const finalizeAttendance = async (userId: string, confidence: number, type: AttendanceType, overrideCode?: string) => {
+    const user = users.find(u => u.id === userId);
+    if (!user) return;
+
+    setStatus({ type: 'loading', message: 'Verifying Location...' });
+    const location = await new Promise<{ latitude: number, longitude: number } | undefined>((res) => {
+      navigator.geolocation.getCurrentPosition(
+        (p) => res({ latitude: p.coords.latitude, longitude: p.coords.longitude }),
+        () => res(undefined),
+        { timeout: 3000 }
+      );
+    });
+
+    const newRecord: AttendanceRecord = {
+      id: crypto.randomUUID(),
+      userId: user.id,
+      userName: user.name,
+      timestamp: Date.now(),
+      confidence: confidence,
+      type: type,
+      location,
+      earlyCheckoutApproved: !!overrideCode,
+      overrideCodeUsed: overrideCode
+    };
+    
+    setStatus({ type: 'loading', message: 'Syncing Attendance...' });
+    const response = await dbService.saveLog(newRecord);
+    
+    if (response === true) {
+      setAttendance([newRecord, ...attendance]);
+      setStatus({ type: 'success', message: `Identity Confirmed: ${user.name}${overrideCode ? ' (Override)' : ''}` });
+      setPendingCheckoutData(null);
+      setShowOverride(false);
+      setOverrideInput('');
+      setTimeout(() => setActiveAction(null), 3000);
+    } else {
+      setStatus({ type: 'error', message: `Database Sync Error: ${response}` });
+    }
+  };
+
+  const handleOverrideSubmit = () => {
+    const dailyPin = generateDailyPIN();
+    if (overrideInput === dailyPin && pendingCheckoutData) {
+      finalizeAttendance(pendingCheckoutData.userId, pendingCheckoutData.result.confidence, 'CHECK_OUT', overrideInput);
+    } else {
+      setStatus({ type: 'error', message: 'Invalid Override Token' });
     }
   };
 
@@ -215,13 +255,39 @@ const EmployeeTerminal: React.FC = () => {
     <div className="min-h-screen bg-slate-900 text-white flex flex-col items-center justify-center p-6 md:p-12 relative overflow-hidden">
       <div className="absolute top-0 left-1/2 -translate-x-1/2 w-[1000px] h-[600px] bg-indigo-500/10 blur-[120px] rounded-full pointer-events-none" />
 
+      {showOverride && (
+        <div className="fixed inset-0 bg-black/80 backdrop-blur-md z-[100] flex items-center justify-center p-6">
+           <div className="bg-slate-900 border border-indigo-500/30 p-10 rounded-[3rem] w-full max-w-sm text-center space-y-8 shadow-3xl animate-in fade-in zoom-in-95">
+              <div className="w-16 h-16 bg-red-600/20 rounded-2xl flex items-center justify-center mx-auto border border-red-500/30">
+                <svg className="h-8 w-8 text-red-500" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 15v2m-6 4h12a2 2 0 002-2v-6a2 2 0 00-2-2H6a2 2 0 00-2 2v6a2 2 0 002 2zm10-10V7a4 4 0 00-8 0v4h8z" /></svg>
+              </div>
+              <div className="space-y-2">
+                <h3 className="text-2xl font-black tracking-tight">Policy Override</h3>
+                <p className="text-slate-400 text-xs font-bold uppercase tracking-widest">Early check-out requires daily PIN</p>
+              </div>
+              <input 
+                type="text" 
+                maxLength={4} 
+                value={overrideInput} 
+                onChange={e => setOverrideInput(e.target.value)} 
+                placeholder="0000" 
+                className="w-full bg-black border border-indigo-500/20 px-6 py-5 rounded-2xl font-black text-3xl text-center text-white outline-none focus:border-indigo-500" 
+              />
+              <div className="flex gap-4">
+                <button onClick={() => { setShowOverride(false); setStatus({ type: 'idle', message: '' }); }} className="flex-1 py-4 bg-slate-800 text-slate-400 rounded-xl font-black text-xs uppercase tracking-widest">Cancel</button>
+                <button onClick={handleOverrideSubmit} className="flex-1 py-4 bg-indigo-600 text-white rounded-xl font-black text-xs uppercase tracking-widest hover:bg-indigo-700">Verify PIN</button>
+              </div>
+           </div>
+        </div>
+      )}
+
       <div className="max-w-2xl w-full space-y-8 relative z-10">
         <header className="text-center space-y-3">
           <div className="bg-indigo-600 w-20 h-20 rounded-3xl flex items-center justify-center mx-auto shadow-2xl mb-6 border border-white/10 ring-8 ring-indigo-500/5">
             <svg className="h-10 w-10 text-white" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 11c0 3.517-1.009 6.799-2.753 9.571m-3.44-2.04l.054-.09A13.916 13.916 0 008 11a4 4 0 118 0c0 1.017-.07 2.019-.203 3" /></svg>
           </div>
           <h1 className="text-5xl font-black tracking-tighter">VisionCheck</h1>
-          <p className="text-slate-400 font-bold uppercase text-[10px] tracking-[0.4em]">Local Neural Architecture • No Cloud API</p>
+          <p className="text-slate-400 font-bold uppercase text-[10px] tracking-[0.4em]">Local Neural Architecture • {policy.enforceShiftDuration ? 'Strict Policy Active' : 'Flexible Check-out'}</p>
         </header>
 
         {!activeAction ? (
