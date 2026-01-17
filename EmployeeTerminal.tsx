@@ -178,6 +178,22 @@ const EmployeeTerminal: React.FC = () => {
     const user = users.find(u => u.id === userId);
     if (!user) return;
     setStatus({ type: 'loading', message: 'Securing Records...' });
+
+    // Check system date and time - restrict future and past dates
+    const now = new Date();
+    const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+    const tomorrow = new Date(today);
+    tomorrow.setDate(tomorrow.getDate() + 1);
+    if (now < today || now >= tomorrow) {
+      setStatus({ type: 'error', message: 'System date and time is incorrect. Please correct your system clock.' });
+      soundService.playError();
+      setTimeout(() => {
+        setActiveAction(null);
+        setStatus({ type: 'idle', message: '' });
+      }, 3000);
+      return;
+    }
+
     const location = await new Promise<{ latitude: number, longitude: number } | undefined>((res) => {
       navigator.geolocation.getCurrentPosition(
         (p) => res({ latitude: p.coords.latitude, longitude: p.coords.longitude }),
