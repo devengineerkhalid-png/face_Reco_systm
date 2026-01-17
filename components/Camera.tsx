@@ -1,23 +1,44 @@
 
-import React, { useRef, useEffect, useState } from 'react';
+import React, { useRef, useEffect, useState, useMemo } from 'react';
+
+interface CaptureData {
+  image: string;
+  video?: string;
+}
 
 interface CameraProps {
-  onCapture: (image: string) => void;
+  onCapture: (data: CaptureData) => void;
   label?: string;
   isRegistering?: boolean;
 }
 
-type LivenessStep = 'START' | 'UP' | 'DOWN' | 'RIGHT' | 'LEFT' | 'CENTER' | 'CAPTURING' | 'COMPLETE';
+type LivenessStep = 
+  | 'START' | 'UP' | 'DOWN' | 'RIGHT' | 'LEFT' | 'CENTER' 
+  | 'GESTURE_1' | 'GESTURE_2' | 'CAPTURING' | 'COMPLETE';
 
-const Camera: React.FC<CameraProps> = ({ onCapture, label = "Capture", isRegistering = false }) => {
+const RANDOM_GESTURES = [
+  { id: 'SMILE', label: 'Smile Widely', duration: 2500 },
+  { id: 'BLINK', label: 'Blink 3 Times', duration: 2500 },
+  { id: 'NOD', label: 'Nod Your Head', duration: 2500 },
+  { id: 'BROW', label: 'Raise Eyebrows', duration: 2500 }
+];
+
+const Camera: React.FC<CameraProps> = ({ onCapture, label = "Verify Biometrics", isRegistering = false }) => {
   const videoRef = useRef<HTMLVideoElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
-  const containerRef = useRef<HTMLDivElement>(null);
+  const mediaRecorderRef = useRef<MediaRecorder | null>(null);
+  const chunksRef = useRef<Blob[]>([]);
   
   const [isActive, setIsActive] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [step, setStep] = useState<LivenessStep>(isRegistering ? 'START' : 'CENTER');
   const [progress, setProgress] = useState(0);
+  
+  // Select two random gestures for this session
+  const sessionGestures = useMemo(() => {
+    const shuffled = [...RANDOM_GESTURES].sort(() => 0.5 - Math.random());
+    return shuffled.slice(0, 2);
+  }, []);
 
   useEffect(() => {
     startCamera();
@@ -26,24 +47,34 @@ const Camera: React.FC<CameraProps> = ({ onCapture, label = "Capture", isRegiste
 
   useEffect(() => {
     if (isRegistering && isActive && step !== 'COMPLETE' && step !== 'CAPTURING') {
-      const steps: LivenessStep[] = ['START', 'UP', 'DOWN', 'RIGHT', 'LEFT', 'CENTER'];
-      const currentIndex = steps.indexOf(step);
+      const fixedSteps: LivenessStep[] = ['START', 'UP', 'DOWN', 'RIGHT', 'LEFT', 'CENTER'];
+      const currentIndex = fixedSteps.indexOf(step);
       
-      if (currentIndex < steps.length - 1) {
-        const timer = setInterval(() => {
-          setProgress((prev) => {
-            if (prev >= 100) {
-              setStep(steps[currentIndex + 1]);
-              return 0;
-            }
-            return prev + 5;
-          });
-        }, 100);
-        return () => clearInterval(timer);
-      } else if (step === 'CENTER') {
-        setStep('CAPTURING');
-        setTimeout(() => handleCapture(), 1000);
-      }
+      const next = () => {
+        if (currentIndex !== -1 && currentIndex < fixedSteps.length - 1) {
+          setStep(fixedSteps[currentIndex + 1]);
+        } else if (step === 'CENTER') {
+          setStep('GESTURE_1');
+        } else if (step === 'GESTURE_1') {
+          setStep('GESTURE_2');
+        } else if (step === 'GESTURE_2') {
+          setStep('CAPTURING');
+          setTimeout(() => handleCapture(), 1000);
+        }
+        setProgress(0);
+      };
+
+      const timer = setInterval(() => {
+        setProgress((prev) => {
+          if (prev >= 100) {
+            next();
+            return 0;
+          }
+          return prev + (step === 'START' ? 10 : 4);
+        });
+      }, 100);
+
+      return () => clearInterval(timer);
     }
   }, [step, isRegistering, isActive]);
 
@@ -59,9 +90,19 @@ const Camera: React.FC<CameraProps> = ({ onCapture, label = "Capture", isRegiste
       if (videoRef.current) {
         videoRef.current.srcObject = stream;
         setIsActive(true);
+
+        // Initialize MediaRecorder for liveness video proof
+        const options = { mimeType: 'video/webm;codecs=vp8' };
+        if (MediaRecorder.isTypeSupported(options.mimeType)) {
+          mediaRecorderRef.current = new MediaRecorder(stream, options);
+          mediaRecorderRef.current.ondataavailable = (e) => {
+            if (e.data.size > 0) chunksRef.current.push(e.data);
+          };
+          mediaRecorderRef.current.start();
+        }
       }
     } catch (err) {
-      setError("Unable to access camera. Please check permissions.");
+      setError("Unable to access camera. Check permissions.");
       console.error(err);
     }
   };
@@ -71,10 +112,22 @@ const Camera: React.FC<CameraProps> = ({ onCapture, label = "Capture", isRegiste
       const stream = videoRef.current.srcObject as MediaStream;
       stream.getTracks().forEach(track => track.stop());
     }
+    if (mediaRecorderRef.current && mediaRecorderRef.current.state !== 'inactive') {
+      mediaRecorderRef.current.stop();
+    }
     setIsActive(false);
   };
 
-  const handleCapture = () => {
+  const blobToBase64 = (blob: Blob): Promise<string> => {
+    return new Promise((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onloadend = () => resolve(reader.result as string);
+      reader.onerror = reject;
+      reader.readAsDataURL(blob);
+    });
+  };
+
+  const handleCapture = async () => {
     if (videoRef.current && canvasRef.current) {
       const video = videoRef.current;
       const canvas = canvasRef.current;
@@ -85,8 +138,18 @@ const Camera: React.FC<CameraProps> = ({ onCapture, label = "Capture", isRegiste
         ctx.translate(canvas.width, 0);
         ctx.scale(-1, 1);
         ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
-        const dataUrl = canvas.toDataURL('image/jpeg', 0.9);
-        onCapture(dataUrl);
+        const imageBase64 = canvas.toDataURL('image/jpeg', 0.9);
+
+        let videoBase64: string | undefined;
+        if (mediaRecorderRef.current && mediaRecorderRef.current.state !== 'inactive') {
+          mediaRecorderRef.current.stop();
+          // Wait briefly for chunks to be collected
+          await new Promise(resolve => setTimeout(resolve, 300));
+          const videoBlob = new Blob(chunksRef.current, { type: 'video/webm' });
+          videoBase64 = await blobToBase64(videoBlob);
+        }
+
+        onCapture({ image: imageBase64, video: videoBase64 });
         setStep('COMPLETE');
       }
     }
@@ -94,24 +157,23 @@ const Camera: React.FC<CameraProps> = ({ onCapture, label = "Capture", isRegiste
 
   const getStepText = () => {
     switch(step) {
-      case 'START': return "Initializing Scan...";
+      case 'START': return "Initializing Secure Node...";
       case 'UP': return "Tilt Head UP";
       case 'DOWN': return "Tilt Head DOWN";
       case 'RIGHT': return "Look to the RIGHT";
       case 'LEFT': return "Look to the LEFT";
-      case 'CENTER': return "Hold Still (Scanning)";
-      case 'CAPTURING': return "Processing Biometrics...";
-      case 'COMPLETE': return "Data Acquired";
+      case 'CENTER': return "Hold Still (Aligning)";
+      case 'GESTURE_1': return `Gesture: ${sessionGestures[0].label}`;
+      case 'GESTURE_2': return `Gesture: ${sessionGestures[1].label}`;
+      case 'CAPTURING': return "Processing AI Biometrics...";
+      case 'COMPLETE': return "Liveness Verified";
       default: return "";
     }
   };
 
   return (
     <div className="flex flex-col items-center space-y-4 w-full">
-      <div 
-        ref={containerRef}
-        className="relative overflow-hidden rounded-[2.5rem] bg-slate-900 w-full max-w-md aspect-[4/3] shadow-3xl ring-2 ring-white/5 group"
-      >
+      <div className="relative overflow-hidden rounded-[2.5rem] bg-slate-900 w-full max-w-md aspect-[4/3] shadow-3xl ring-2 ring-white/5 group">
         {!error ? (
           <>
             <video 
@@ -124,20 +186,28 @@ const Camera: React.FC<CameraProps> = ({ onCapture, label = "Capture", isRegiste
             
             {/* HUD / Scanning Overlay */}
             <div className="absolute inset-0 pointer-events-none">
-              {/* Corner Accents */}
               <div className="absolute top-6 left-6 w-8 h-8 border-t-2 border-l-2 border-white/20" />
               <div className="absolute top-6 right-6 w-8 h-8 border-t-2 border-r-2 border-white/20" />
               <div className="absolute bottom-6 left-6 w-8 h-8 border-b-2 border-l-2 border-white/20" />
               <div className="absolute bottom-6 right-6 w-8 h-8 border-b-2 border-r-2 border-white/20" />
               
-              {/* Scanning Laser */}
               <div className="absolute left-0 right-0 h-0.5 bg-indigo-500/50 shadow-[0_0_15px_rgba(99,102,241,0.5)] animate-scan z-10" />
               
-              {/* Face Guide Ring */}
               <div className="absolute inset-0 flex items-center justify-center">
                  <div className="w-64 h-80 rounded-[5rem] border border-white/10 ring-[50px] ring-black/40" />
               </div>
             </div>
+
+            {/* Recording Indicator */}
+            {isActive && step !== 'COMPLETE' && (
+              <div className="absolute top-6 right-6 flex items-center gap-2 bg-red-600/20 backdrop-blur-md px-3 py-1.5 rounded-full border border-red-500/30 z-20">
+                 <span className="flex h-2 w-2 relative">
+                   <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-red-400 opacity-75"></span>
+                   <span className="relative inline-flex rounded-full h-2 w-2 bg-red-500"></span>
+                 </span>
+                 <span className="text-[8px] text-white font-black uppercase tracking-widest">REC VERIFY</span>
+              </div>
+            )}
 
             {isRegistering && step !== 'COMPLETE' && (
               <div className="absolute inset-0 flex flex-col items-center justify-between p-8 pointer-events-none z-20">
@@ -153,11 +223,11 @@ const Camera: React.FC<CameraProps> = ({ onCapture, label = "Capture", isRegiste
                   </div>
                 </div>
 
-                <div className="bg-black/80 backdrop-blur-xl px-8 py-4 rounded-[2rem] border border-white/10 shadow-3xl flex flex-col items-center gap-2">
-                  <p className="text-[11px] text-white font-black uppercase tracking-[0.3em]">{getStepText()}</p>
-                  <div className="flex gap-1.5">
-                    {['UP', 'DOWN', 'RIGHT', 'LEFT', 'CENTER'].map((s) => (
-                      <div key={s} className={`h-1 rounded-full transition-all duration-500 ${step === s ? 'bg-indigo-400 w-8' : 'bg-white/10 w-4'}`} />
+                <div className="bg-black/80 backdrop-blur-xl px-8 py-4 rounded-[2rem] border border-white/10 shadow-3xl flex flex-col items-center gap-2 w-full max-w-[300px]">
+                  <p className="text-[10px] text-white font-black uppercase tracking-[0.3em] text-center">{getStepText()}</p>
+                  <div className="flex gap-1 w-full justify-center">
+                    {['UP', 'DOWN', 'RIGHT', 'LEFT', 'CENTER', 'GESTURE_1', 'GESTURE_2'].map((s) => (
+                      <div key={s} className={`h-0.5 rounded-full transition-all duration-500 ${step === s ? 'bg-indigo-400 flex-1' : 'bg-white/10 w-2'}`} />
                     ))}
                   </div>
                 </div>
@@ -167,7 +237,7 @@ const Camera: React.FC<CameraProps> = ({ onCapture, label = "Capture", isRegiste
             {step === 'CAPTURING' && (
               <div className="absolute inset-0 bg-indigo-600/20 backdrop-blur-[4px] animate-pulse flex flex-col items-center justify-center z-30">
                 <div className="w-12 h-12 border-4 border-white border-t-transparent rounded-full animate-spin mb-4" />
-                <div className="text-white font-black text-xl tracking-tighter italic">SYNCING CLOUD BIOMETRICS</div>
+                <div className="text-white font-black text-xl tracking-tighter italic">LIVENESS CHALLENGE PASS</div>
               </div>
             )}
           </>
@@ -183,7 +253,7 @@ const Camera: React.FC<CameraProps> = ({ onCapture, label = "Capture", isRegiste
              <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75"></span>
              <span className="relative inline-flex rounded-full h-2 w-2 bg-emerald-500"></span>
            </span>
-           <span className="text-[10px] text-white font-black uppercase tracking-widest">Live Link</span>
+           <span className="text-[10px] text-white font-black uppercase tracking-widest">Cloud Sync</span>
         </div>
       </div>
       

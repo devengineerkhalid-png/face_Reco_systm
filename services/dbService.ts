@@ -32,7 +32,7 @@ const request = async (table: string, method: string = 'GET', body?: any, query:
         'Content-Type': 'application/json',
         'apikey': SUPABASE_ANON_KEY,
         'Authorization': `Bearer ${SUPABASE_ANON_KEY}`,
-        'Prefer': method === 'POST' ? 'return=representation' : ''
+        'Prefer': (method === 'POST' || method === 'PATCH') ? 'return=representation' : ''
       },
       body: body ? JSON.stringify(body) : undefined,
     });
@@ -62,6 +62,22 @@ export const dbService = {
       return result.details?.message || result.error;
     }
     return Array.isArray(result) && result.length > 0 ? true : "Failed to insert user.";
+  },
+
+  async updateUser(userId: string, updates: Partial<User>): Promise<true | string> {
+    const result = await request('users', 'PATCH', updates, `?id=eq.${userId}`);
+    if (result?.error) {
+      return result.details?.message || result.error;
+    }
+    return true;
+  },
+
+  async deleteUser(userId: string): Promise<true | string> {
+    const result = await request('users', 'DELETE', undefined, `?id=eq.${userId}`);
+    if (result?.error) {
+      return result.details?.message || result.error;
+    }
+    return true;
   },
 
   async getLogs(): Promise<AttendanceRecord[] | { error: string }> {

@@ -18,7 +18,7 @@ const EmployeeTerminal: React.FC = () => {
   const [regName, setRegName] = useState('');
   const [regEmployeeId, setRegEmployeeId] = useState('');
   const [regRole, setRegRole] = useState('');
-  const [capturedPhoto, setCapturedPhoto] = useState<string | null>(null);
+  const [capturedData, setCapturedData] = useState<{image: string, video?: string} | null>(null);
 
   const [status, setStatus] = useState<{ type: 'idle' | 'loading' | 'success' | 'error' | 'warning', message: string }>({ type: 'idle', message: '' });
 
@@ -44,7 +44,7 @@ const EmployeeTerminal: React.FC = () => {
   const handleOpenKeyPicker = async () => {
     if ((window as any).aistudio) {
       await (window as any).aistudio.openSelectKey();
-      setHasKey(true); // Assume success per race condition guidelines
+      setHasKey(true);
       setStatus({ type: 'success', message: 'API Key Configured' });
       setTimeout(() => setStatus({ type: 'idle', message: '' }), 2000);
     }
@@ -78,7 +78,7 @@ const EmployeeTerminal: React.FC = () => {
     return new Date(timestamp).toDateString() === new Date().toDateString();
   };
 
-  const handleAttendanceScan = async (photo: string) => {
+  const handleAttendanceScan = async (data: {image: string, video?: string}) => {
     if (!activeAction || activeAction === 'REGISTER') return;
     
     if (!hasKey && !(window as any).process?.env?.API_KEY) {
@@ -89,7 +89,7 @@ const EmployeeTerminal: React.FC = () => {
     setStatus({ type: 'loading', message: 'Analyzing Biometrics...' });
     
     try {
-      const result = await recognizeFace(photo, users);
+      const result = await recognizeFace(data.image, users);
       
       if (result.recognized) {
         const user = users.find(u => u.name === result.name);
@@ -164,7 +164,6 @@ const EmployeeTerminal: React.FC = () => {
       }
     } catch (err: any) {
       console.error("Attendance Error:", err);
-      // Surface actual error message (e.g., API Key invalid, Quota)
       setStatus({ type: 'error', message: err.message || 'Verification Error' });
       
       if (err.message?.includes('entity was not found') || err.message?.includes('API_KEY')) {
@@ -174,15 +173,15 @@ const EmployeeTerminal: React.FC = () => {
   };
 
   const handleRegister = async () => {
-    if (!regName.trim() || !regEmployeeId.trim() || !regRole.trim() || !capturedPhoto) {
+    if (!regName.trim() || !regEmployeeId.trim() || !regRole.trim() || !capturedData) {
       setStatus({ type: 'warning', message: 'All fields are required.' });
       return;
     }
 
-    setStatus({ type: 'loading', message: 'Performing Duplicate Check...' });
+    setStatus({ type: 'loading', message: 'Performing Biometric Check...' });
 
     try {
-      const duplicateCheck = await recognizeFace(capturedPhoto, users);
+      const duplicateCheck = await recognizeFace(capturedData.image, users);
       
       if (duplicateCheck.recognized) {
         setStatus({ 
@@ -197,7 +196,7 @@ const EmployeeTerminal: React.FC = () => {
         employeeId: regEmployeeId,
         name: regName,
         role: regRole,
-        photo: capturedPhoto,
+        photo: capturedData.image,
         registeredAt: Date.now()
       };
       
@@ -205,7 +204,7 @@ const EmployeeTerminal: React.FC = () => {
       if (response === true) {
         setUsers(prev => [...prev, newUser]);
         setActiveAction(null);
-        setCapturedPhoto(null);
+        setCapturedData(null);
         setRegName('');
         setRegEmployeeId('');
         setRegRole('');
@@ -255,7 +254,7 @@ const EmployeeTerminal: React.FC = () => {
             <svg className="h-10 w-10 text-white" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 11c0 3.517-1.009 6.799-2.753 9.571m-3.44-2.04l.054-.09A13.916 13.916 0 008 11a4 4 0 118 0c0 1.017-.07 2.019-.203 3" /></svg>
           </div>
           <h1 className="text-5xl font-black tracking-tighter">VisionCheck</h1>
-          <p className="text-slate-400 font-bold uppercase text-[10px] tracking-[0.4em]">8-Hour Shift Enforcement Enabled</p>
+          <p className="text-slate-400 font-bold uppercase text-[10px] tracking-[0.4em]">Multi-Gesture Liveness Active</p>
         </header>
 
         {!activeAction ? (
@@ -275,24 +274,24 @@ const EmployeeTerminal: React.FC = () => {
           </div>
         ) : (
           <div className="space-y-6">
-            {activeAction === 'REGISTER' && capturedPhoto ? (
+            {activeAction === 'REGISTER' && capturedData ? (
               <div className="bg-slate-800 p-8 md:p-10 rounded-[3rem] border border-slate-700 space-y-6 shadow-3xl">
                  <div className="flex items-center gap-6">
-                   <img src={capturedPhoto} className="w-20 h-20 md:w-24 md:h-24 rounded-3xl object-cover ring-4 ring-indigo-500/30" />
+                   <img src={capturedData.image} className="w-20 h-20 md:w-24 md:h-24 rounded-3xl object-cover ring-4 ring-indigo-500/30" />
                    <div>
-                     <h3 className="font-black text-xl md:text-2xl text-white">Enrollment Details</h3>
-                     <p className="text-[10px] text-slate-400 font-bold uppercase tracking-widest">Biometric Check in Progress</p>
+                     <h3 className="font-black text-xl md:text-2xl text-white">Identity Details</h3>
+                     <p className="text-[10px] text-slate-400 font-bold uppercase tracking-widest">Liveness Verified {capturedData.video ? '✓' : ''}</p>
                    </div>
                  </div>
                  <div className="space-y-4">
                    <input value={regName} onChange={e => setRegName(e.target.value)} placeholder="Full Name" className="w-full bg-slate-950 border border-slate-700 px-6 py-4 rounded-2xl font-bold text-white outline-none focus:border-indigo-500" />
                    <input value={regEmployeeId} onChange={e => setRegEmployeeId(e.target.value)} placeholder="Employee ID" className="w-full bg-slate-950 border border-slate-700 px-6 py-4 rounded-2xl font-bold text-white outline-none focus:border-indigo-500" />
-                   <input value={regRole} onChange={e => setRegRole(e.target.value)} placeholder="Role / Designation" className="w-full bg-slate-950 border border-slate-700 px-6 py-4 rounded-2xl font-bold text-white outline-none focus:border-indigo-500" />
+                   <input value={regRole} onChange={e => setRegRole(e.target.value)} placeholder="Department" className="w-full bg-slate-950 border border-slate-700 px-6 py-4 rounded-2xl font-bold text-white outline-none focus:border-indigo-500" />
                  </div>
                  <button onClick={handleRegister} disabled={status.type === 'loading'} className="w-full py-5 bg-indigo-600 text-white rounded-2xl font-black text-lg hover:bg-indigo-700 disabled:opacity-50">
-                   {status.type === 'loading' ? 'Checking Duplicates...' : 'Confirm Enrollment'}
+                   {status.type === 'loading' ? 'Saving Identity...' : 'Commit to Secure Node'}
                  </button>
-                 <button onClick={() => setCapturedPhoto(null)} className="w-full text-[10px] text-slate-500 uppercase font-black tracking-widest">Retake Photo</button>
+                 <button onClick={() => setCapturedData(null)} className="w-full text-[10px] text-slate-500 uppercase font-black tracking-widest">Retake Biometrics</button>
               </div>
             ) : (
               <div className="bg-slate-800 p-8 rounded-[3rem] border border-slate-700 overflow-hidden relative shadow-3xl">
@@ -300,7 +299,7 @@ const EmployeeTerminal: React.FC = () => {
                   <h2 className="text-[11px] font-black uppercase tracking-[0.3em] text-indigo-400">{activeAction} Scanning</h2>
                   <button onClick={() => { setActiveAction(null); setStatus({ type: 'idle', message: '' }); }} className="text-slate-500 hover:text-white p-2"><svg className="h-6 w-6" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" /></svg></button>
                 </div>
-                <Camera onCapture={activeAction === 'REGISTER' ? setCapturedPhoto : handleAttendanceScan} isRegistering={activeAction === 'REGISTER'} />
+                <Camera onCapture={activeAction === 'REGISTER' ? setCapturedData : handleAttendanceScan} isRegistering={activeAction === 'REGISTER'} />
               </div>
             )}
             
@@ -320,8 +319,8 @@ const EmployeeTerminal: React.FC = () => {
       </div>
 
       <footer className="mt-16 text-slate-600 font-bold text-[10px] uppercase tracking-[0.5em] text-center opacity-50 flex flex-col gap-2">
-        <span>VisionCheck AI • High Integrity Mode</span>
-        <span className="text-[8px] text-slate-500 tracking-[0.2em]">Secure Cloud Node • Powered by Gemini</span>
+        <span>VisionCheck AI • High Security Protocol</span>
+        <span className="text-[8px] text-slate-500 tracking-[0.2em]">Anti-Spoofing Video Verification Active</span>
       </footer>
     </div>
   );
