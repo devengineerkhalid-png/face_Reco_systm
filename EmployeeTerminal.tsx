@@ -3,9 +3,7 @@ import { User, AttendanceRecord, AttendanceType, AppPolicy } from './types';
 import Camera from './components/Camera';
 import { recognizeFaceLocal, initModels } from './services/faceRecognitionService';
 import { dbService } from './services/dbService';
-import { biometricService } from './services/biometricService';
 import { soundService } from './services/soundService';
-import { GoogleGenAI } from "@google/genai";
 
 const MS_PER_HOUR = 60 * 60 * 1000;
 
@@ -18,7 +16,7 @@ const EmployeeTerminal: React.FC = () => {
     dailyBypassSecret: '1234',
     admin2FASecret: 'MASTER-SECRET-VISION-CHECK' 
   });
-  const [activeAction, setActiveAction] = useState<AttendanceType | 'REGISTER' | 'BIO_SCAN' | null>(null);
+  const [activeAction, setActiveAction] = useState<AttendanceType | 'REGISTER' | null>(null);
   const [dbState, setDbState] = useState<'CONNECTING' | 'CONNECTED' | 'ERROR_CONFIG'>('CONNECTING');
   const [aiLoaded, setAiLoaded] = useState(false);
   const [cameraRetryKey, setCameraRetryKey] = useState(0); 
@@ -27,8 +25,7 @@ const EmployeeTerminal: React.FC = () => {
   const [regEmployeeId, setRegEmployeeId] = useState('');
   const [regRole, setRegRole] = useState('');
   const [capturedData, setCapturedData] = useState<{image: string, video?: string} | null>(null);
-  const [capturedThumb, setCapturedThumb] = useState<string | null>(null);
-  const [registrationStep, setRegistrationStep] = useState<'FACE' | 'THUMB' | 'DETAILS'>('FACE');
+  const [registrationStep, setRegistrationStep] = useState<'FACE' | 'DETAILS'>('FACE');
   
   const [tempDescriptor, setTempDescriptor] = useState<number[] | null>(null);
 
@@ -82,82 +79,6 @@ const EmployeeTerminal: React.FC = () => {
 
   const isToday = (timestamp: number) => {
     return new Date(timestamp).toDateString() === new Date().toDateString();
-  };
-
-  // AI-Based Thumb Verification using Gemini
-  const verifyThumbWithAI = async (currentThumb: string, usersWithThumbs: User[]): Promise<User | null> => {
-    if (!usersWithThumbs.length) return null;
-    
-    try {
-      const ai = new GoogleGenAI({ apiKey: process.env.API_KEY });
-      const currentThumbPart = {
-        inlineData: {
-          mimeType: 'image/jpeg',
-          data: currentThumb.split(',')[1],
-        },
-      };
-
-      // We'll perform a multimodal check. For brevity, we'll ask Gemini to identify which user's thumb this matches
-      // in a real app, we'd do a 1:N or 1:1 check.
-      const prompt = `Identify if this thumb pattern matches any of the enrolled personnel identities. Returns JSON: { "matchFound": boolean, "matchedUserId": string, "confidence": number }. Personnel records are provided as indexed images. If no clear match, matchFound is false.`;
-      
-      const contents = { 
-        parts: [
-          currentThumbPart, 
-          { text: prompt }
-        ] 
-      };
-
-      // Adding the enrollment photos as reference parts
-      usersWithThumbs.slice(0, 10).forEach((u, i) => {
-        if (u.thumbPhoto) {
-          contents.parts.push({ text: `Index ${i}: User ID ${u.id}` });
-          contents.parts.push({
-            inlineData: {
-              mimeType: 'image/jpeg',
-              data: u.thumbPhoto.split(',')[1],
-            }
-          });
-        }
-      });
-
-      const response = await ai.models.generateContent({
-        model: 'gemini-3-flash-preview',
-        contents,
-        config: { 
-          responseMimeType: "application/json",
-          thinkingConfig: { thinkingBudget: 0 }
-        }
-      });
-
-      const result = JSON.parse(response.text);
-      if (result.matchFound && result.confidence > 0.8) {
-        return usersWithThumbs.find(u => u.id === result.matchedUserId) || null;
-      }
-    } catch (e) {
-      console.error("AI Thumb Recognition Error:", e);
-    }
-    return null;
-  };
-
-  const handleThumbVerification = async (data: {image: string}) => {
-    setStatus({ type: 'loading', message: 'Analyzing Thumb Bio-Matrix...' });
-    
-    const usersWithThumbs = users.filter(u => !!u.thumbPhoto);
-    const matchedUser = await verifyThumbWithAI(data.image, usersWithThumbs);
-    
-    if (matchedUser) {
-      if (!matchedUser.isApproved) {
-        setStatus({ type: 'error', message: 'Profile restricted: Access Denied.' });
-        return;
-      }
-      soundService.playThumbVerified();
-      // For Bio-Scan we default to Check-In if no active session
-      finalizeAttendance(matchedUser.id, 1.0, 'CHECK_IN');
-    } else {
-      setStatus({ type: 'error', message: 'Thumb pattern not recognized.' });
-      setTimeout(() => setCameraRetryKey(k => k + 1), 2000);
-    }
   };
 
   const handleAttendanceScan = async (data: {image: string, video?: string}) => {
@@ -271,22 +192,12 @@ const EmployeeTerminal: React.FC = () => {
           soundService.playInstruction("Face verified. Now please enter your full name, employee ID, and department.");
         }
       } catch (e) { setStatus({ type: 'error', message: 'Neural Engine Error.' }); }
-    } else if (registrationStep === 'THUMB') {
-      setCapturedThumb(data.image);
-      setStatus({ type: 'success', message: 'Thumb Pattern Captured. Finalizing enrollment...' });
-      soundService.playEnrollment();
     }
   };
 
   const handleRegister = async () => {
     if (!regName.trim() || !regEmployeeId.trim() || !regRole.trim() || !capturedData) {
       setStatus({ type: 'warning', message: 'Details missing.' });
-      return;
-    }
-    if (!capturedThumb) {
-      setRegistrationStep('THUMB');
-      setStatus({ type: 'success', message: 'Details saved. Now please scan your thumb.' });
-      soundService.playInstruction("Now let's capture your thumbprint for biometric verification.");
       return;
     }
     setStatus({ type: 'loading', message: 'Finalizing Identity...' });
@@ -296,7 +207,6 @@ const EmployeeTerminal: React.FC = () => {
       name: regName,
       role: regRole,
       photo: capturedData.image,
-      thumbPhoto: capturedThumb,
       descriptor: tempDescriptor,
       registeredAt: Date.now(),
       isApproved: false,
@@ -308,7 +218,6 @@ const EmployeeTerminal: React.FC = () => {
       setActiveAction(null);
       setRegistrationStep('FACE');
       setCapturedData(null);
-      setCapturedThumb(null);
       setRegName('');
       setRegEmployeeId('');
       setRegRole('');
@@ -394,14 +303,9 @@ const EmployeeTerminal: React.FC = () => {
             </div>
 
             <div className="grid grid-cols-2 gap-3 w-full">
-              <button onClick={() => setActiveAction('BIO_SCAN')} className="glass py-3 px-4 rounded-2xl flex items-center justify-center gap-3 group transition-all hover:bg-emerald-500/10 border border-white/5">
-                <div className="w-8 h-8 bg-black/40 rounded-xl flex items-center justify-center border border-emerald-500/20 group-hover:bg-emerald-500 transition-all text-emerald-500 group-hover:text-white"><svg className="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2.5}><path strokeLinecap="round" strokeLinejoin="round" d="M12 11c0 3.517-1.009 6.799-2.753 9.571m-3.44-2.04l.054-.09A13.916 13.916 0 008 11a4 4 0 118 0c0 1.017-.07 2.019-.203 3" /></svg></div>
-                <span className="font-black uppercase tracking-[0.1em] text-[9px] text-slate-400 group-hover:text-white">Thumb-Auth</span>
-              </button>
-              
-              <button onClick={() => { setActiveAction('REGISTER'); setRegistrationStep('FACE'); }} className="glass py-3 px-4 rounded-2xl flex items-center justify-center gap-3 group transition-all hover:bg-white/5 border border-white/5">
+              <button onClick={() => { setActiveAction('REGISTER'); setRegistrationStep('FACE'); }} className="glass py-3 px-4 rounded-2xl flex items-center justify-center gap-3 group transition-all hover:bg-white/5 border border-white/5 col-span-2">
                 <div className="w-8 h-8 bg-white/[0.02] rounded-xl flex items-center justify-center border border-white/10 group-hover:bg-white transition-all text-slate-500 group-hover:text-black"><svg className="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={3}><path strokeLinecap="round" strokeLinejoin="round" d="M12 4v16m8-8H4" /></svg></div>
-                <span className="font-black uppercase tracking-[0.1em] text-[9px] text-slate-400 group-hover:text-white">Enroll</span>
+                <span className="font-black uppercase tracking-[0.1em] text-[9px] text-slate-400 group-hover:text-white">Enroll New Personnel</span>
               </button>
             </div>
           </div>
@@ -411,9 +315,8 @@ const EmployeeTerminal: React.FC = () => {
               <div className="w-full glass p-6 rounded-3xl space-y-6 shadow-2xl relative overflow-hidden border border-white/10 max-w-[340px]">
                  <div className="absolute top-0 left-0 w-full h-1 bg-gradient-to-r from-indigo-500 via-cyan-400 to-emerald-500" />
                  <div className="flex items-center gap-4">
-                    <img src={capturedData?.image} className="w-16 h-16 rounded-2xl object-cover ring-2 ring-indigo-500/10" />
-                    <img src={capturedThumb!} className="w-16 h-16 rounded-2xl object-cover ring-2 ring-emerald-500/10" />
-                    <h3 className="font-black text-lg italic tracking-tight text-white leading-tight">Neural Identity<br/>Staged</h3>
+                    <img src={capturedData?.image} className="w-20 h-20 rounded-2xl object-cover ring-2 ring-indigo-500/20" />
+                    <h3 className="font-black text-lg italic tracking-tight text-white leading-tight">Neural Identity<br/>Ready</h3>
                  </div>
                  <div className="space-y-3">
                    <input autoFocus value={regName} onChange={e => setRegName(e.target.value)} placeholder="Full Name" className="w-full bg-black/40 border border-white/10 px-4 py-3 rounded-xl font-bold text-xs text-white outline-none focus:border-indigo-500/50" />
@@ -423,8 +326,8 @@ const EmployeeTerminal: React.FC = () => {
                    </div>
                  </div>
                  <div className="flex flex-col gap-2 pt-2">
-                   <button onClick={handleRegister} className="w-full py-4 bg-indigo-600 text-white rounded-xl font-black text-[9px] uppercase tracking-[0.3em] shadow-md active:scale-[0.98] transition-all hover:bg-indigo-500">{capturedThumb ? 'Complete Enrollment' : 'Next: Thumb Scan'}</button>
-                   <button onClick={() => { setActiveAction(null); setRegistrationStep('FACE'); setCapturedData(null); setCapturedThumb(null); setRegName(''); setRegEmployeeId(''); setRegRole(''); setStatus({ type: 'idle', message: '' }); }} className="text-slate-600 text-[8px] font-black uppercase tracking-[0.4em] hover:text-white transition-all text-center">Cancel & Restart</button>
+                   <button onClick={handleRegister} className="w-full py-4 bg-indigo-600 text-white rounded-xl font-black text-[9px] uppercase tracking-[0.3em] shadow-md active:scale-[0.98] transition-all hover:bg-indigo-500">Complete Enrollment</button>
+                   <button onClick={() => { setActiveAction(null); setRegistrationStep('FACE'); setCapturedData(null); setRegName(''); setRegEmployeeId(''); setRegRole(''); setStatus({ type: 'idle', message: '' }); }} className="text-slate-600 text-[8px] font-black uppercase tracking-[0.4em] hover:text-white transition-all text-center">Cancel & Restart</button>
                  </div>
               </div>
             ) : (
@@ -443,11 +346,11 @@ const EmployeeTerminal: React.FC = () => {
                 <div className="w-full flex justify-center">
                   <Camera 
                     key={cameraRetryKey} 
-                    onCapture={activeAction === 'REGISTER' ? onRegisterCapture : (activeAction === 'BIO_SCAN' ? handleThumbVerification : handleAttendanceScan)} 
-                    isRegistering={activeAction === 'REGISTER' && registrationStep !== 'DETAILS'} 
+                    onCapture={activeAction === 'REGISTER' ? onRegisterCapture : handleAttendanceScan} 
+                    isRegistering={activeAction === 'REGISTER'} 
                     compact={true}
                     status={status}
-                    mode={(activeAction === 'BIO_SCAN' || registrationStep === 'THUMB') ? 'THUMB' : 'FACE'}
+                    mode='FACE'
                   />
                 </div>
               </div>
