@@ -24,7 +24,8 @@ const EmployeeTerminal: React.FC = () => {
   const [status, setStatus] = useState<{ type: 'idle' | 'loading' | 'success' | 'error' | 'warning', message: string }>({ type: 'idle', message: '' });
   const [showOverride, setShowOverride] = useState(false);
   const [overrideInput, setOverrideInput] = useState('');
-  const [pendingCheckoutData, setPendingCheckoutData] = useState<{ userId: string, result: any } | null>(null);
+  const [overrideError, setOverrideError] = useState<string | null>(null);
+  const [pendingCheckoutData, setPendingCheckoutData] = useState<{ userId: string, confidence: number } | null>(null);
 
   useEffect(() => {
     loadData();
@@ -62,11 +63,10 @@ const EmployeeTerminal: React.FC = () => {
     return new Date(timestamp).toDateString() === new Date().toDateString();
   };
 
-  const generateDailyPIN = () => {
-    // Deterministic PIN based on policy secret and date
+  const calculatePIN = (secret: string) => {
     const dateStr = new Date().toDateString();
     let hash = 0;
-    const combined = dateStr + policy.dailyBypassSecret;
+    const combined = dateStr + secret;
     for (let i = 0; i < combined.length; i++) {
       hash = (hash << 5) - hash + combined.charCodeAt(i);
       hash |= 0;
@@ -113,8 +113,10 @@ const EmployeeTerminal: React.FC = () => {
                 type: 'error', 
                 message: `Shift too short. Remaining: ${remaining}h. Manager required.` 
               });
-              setPendingCheckoutData({ userId: user.id, result });
+              setPendingCheckoutData({ userId: user.id, confidence: result.confidence });
               setShowOverride(true);
+              setOverrideInput('');
+              setOverrideError(null);
               return;
             }
           }
@@ -163,18 +165,29 @@ const EmployeeTerminal: React.FC = () => {
       setPendingCheckoutData(null);
       setShowOverride(false);
       setOverrideInput('');
+      setOverrideError(null);
       setTimeout(() => setActiveAction(null), 3000);
     } else {
       setStatus({ type: 'error', message: `Database Sync Error: ${response}` });
     }
   };
 
-  const handleOverrideSubmit = () => {
-    const dailyPin = generateDailyPIN();
-    if (overrideInput === dailyPin && pendingCheckoutData) {
-      finalizeAttendance(pendingCheckoutData.userId, pendingCheckoutData.result.confidence, 'CHECK_OUT', overrideInput);
-    } else {
-      setStatus({ type: 'error', message: 'Invalid Override Token' });
+  const handleOverrideSubmit = async () => {
+    setOverrideError(null);
+    try {
+      // Re-fetch policy on submit to ensure we have the absolute latest daily secret from the Admin
+      const latestPolicy = await dbService.getPolicy();
+      setPolicy(latestPolicy);
+      
+      const dailyPin = calculatePIN(latestPolicy.dailyBypassSecret);
+      
+      if (overrideInput === dailyPin && pendingCheckoutData) {
+        finalizeAttendance(pendingCheckoutData.userId, pendingCheckoutData.confidence, 'CHECK_OUT', overrideInput);
+      } else {
+        setOverrideError('Invalid Override Token');
+      }
+    } catch (err) {
+      setOverrideError('Connection failed. Try again.');
     }
   };
 
@@ -265,17 +278,25 @@ const EmployeeTerminal: React.FC = () => {
                 <h3 className="text-2xl font-black tracking-tight">Policy Override</h3>
                 <p className="text-slate-400 text-xs font-bold uppercase tracking-widest">Early check-out requires daily PIN</p>
               </div>
-              <input 
-                type="text" 
-                maxLength={4} 
-                value={overrideInput} 
-                onChange={e => setOverrideInput(e.target.value)} 
-                placeholder="0000" 
-                className="w-full bg-black border border-indigo-500/20 px-6 py-5 rounded-2xl font-black text-3xl text-center text-white outline-none focus:border-indigo-500" 
-              />
+              
+              <div className="space-y-4">
+                <input 
+                  type="text" 
+                  maxLength={4} 
+                  inputMode="numeric"
+                  value={overrideInput} 
+                  onChange={e => { setOverrideInput(e.target.value); setOverrideError(null); }} 
+                  placeholder="0000" 
+                  className={`w-full bg-black border ${overrideError ? 'border-red-500' : 'border-indigo-500/20'} px-6 py-5 rounded-2xl font-black text-3xl text-center text-white outline-none focus:border-indigo-500 transition-colors`} 
+                />
+                {overrideError && (
+                  <p className="text-red-400 text-[10px] font-black uppercase tracking-widest animate-pulse">{overrideError}</p>
+                )}
+              </div>
+
               <div className="flex gap-4">
                 <button onClick={() => { setShowOverride(false); setStatus({ type: 'idle', message: '' }); }} className="flex-1 py-4 bg-slate-800 text-slate-400 rounded-xl font-black text-xs uppercase tracking-widest">Cancel</button>
-                <button onClick={handleOverrideSubmit} className="flex-1 py-4 bg-indigo-600 text-white rounded-xl font-black text-xs uppercase tracking-widest hover:bg-indigo-700">Verify PIN</button>
+                <button onClick={handleOverrideSubmit} className="flex-1 py-4 bg-indigo-600 text-white rounded-xl font-black text-xs uppercase tracking-widest hover:bg-indigo-700 active:scale-95 transition-all">Verify PIN</button>
               </div>
            </div>
         </div>

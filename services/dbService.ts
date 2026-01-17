@@ -82,10 +82,12 @@ export const dbService = {
     
     if (Array.isArray(result) && result.length > 0) {
       try {
-        const packedData = result[0].photo.split(DESCRIPTOR_DELIMITER)[1];
-        return JSON.parse(packedData) as AppPolicy;
+        const parts = result[0].photo.split(DESCRIPTOR_DELIMITER);
+        if (parts.length > 1) {
+          return JSON.parse(parts[1]) as AppPolicy;
+        }
       } catch (e) {
-        return defaultPolicy;
+        console.error("Policy parse failed", e);
       }
     }
     return defaultPolicy;
@@ -101,10 +103,12 @@ export const dbService = {
       registeredAt: Date.now()
     };
     
-    // UPSERT logic: check if exists
+    // Explicit Upsert check
     const check = await request('users', 'GET', undefined, `?id=eq.${POLICY_RECORD_ID}`);
-    const method = (Array.isArray(check) && check.length > 0) ? 'PATCH' : 'POST';
-    const query = method === 'PATCH' ? `?id=eq.${POLICY_RECORD_ID}` : '';
+    const exists = Array.isArray(check) && check.length > 0;
+    
+    const method = exists ? 'PATCH' : 'POST';
+    const query = exists ? `?id=eq.${POLICY_RECORD_ID}` : '';
     
     const result = await request('users', method, packedPolicyRecord, query);
     return !(result && typeof result === 'object' && result.error);
