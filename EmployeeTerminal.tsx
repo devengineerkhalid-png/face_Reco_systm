@@ -23,9 +23,10 @@ const EmployeeTerminal: React.FC = () => {
   }, []);
 
   const loadData = async () => {
-    const url = process.env.MONGODB_URL || '';
-    // A valid Data API URL must start with https:// and not be the default placeholder
-    if (!url || url === 'undefined' || !url.startsWith('https://')) {
+    const url = process.env.SUPABASE_URL || '';
+    const key = process.env.SUPABASE_ANON_KEY || '';
+
+    if (!url || url === 'undefined' || !url.startsWith('https://') || !key || key === 'undefined') {
       setDbState('ERROR_CONFIG');
       return;
     }
@@ -77,13 +78,13 @@ const EmployeeTerminal: React.FC = () => {
         setStatus({ type: 'error', message: 'Identity not recognized.' });
       }
     } catch (err) {
-      setStatus({ type: 'error', message: 'System Rejection. Check Data API Keys.' });
+      setStatus({ type: 'error', message: 'System Rejection. Check Supabase RLS settings.' });
     }
   };
 
   const handleRegister = async () => {
     if (!regName || !regEmployeeId || !capturedPhoto) return;
-    setStatus({ type: 'loading', message: 'Syncing with Atlas Cloud...' });
+    setStatus({ type: 'loading', message: 'Syncing with Supabase Cloud...' });
     
     const newUser: User = {
       id: crypto.randomUUID(),
@@ -102,27 +103,24 @@ const EmployeeTerminal: React.FC = () => {
         setCapturedPhoto(null);
         setStatus({ type: 'success', message: `Staff Enrolled: ${newUser.name}` });
       } else {
-        setStatus({ type: 'error', message: 'Enrollment Rejected by Cloud DB.' });
+        setStatus({ type: 'error', message: 'Enrollment Rejected. Ensure tables "users" and "attendance" exist.' });
       }
     } catch (err) {
-      setStatus({ type: 'error', message: 'Network Failure. Verify Data API Endpoint.' });
+      setStatus({ type: 'error', message: 'Network Failure. Verify Supabase URL.' });
     }
   };
 
   if (dbState === 'ERROR_CONFIG') {
-    const currentUrl = process.env.MONGODB_URL || '';
-    const isSrv = currentUrl.startsWith('mongodb+srv');
-
     return (
       <div className="min-h-screen bg-slate-950 text-white flex items-center justify-center p-4">
-        <div className="max-w-3xl w-full bg-slate-900 p-8 md:p-12 rounded-[3rem] border-2 border-red-500/20 shadow-3xl space-y-8">
+        <div className="max-w-3xl w-full bg-slate-900 p-8 md:p-12 rounded-[3rem] border-2 border-emerald-500/20 shadow-3xl space-y-8 animate-in fade-in zoom-in-95">
           <div className="flex flex-col md:flex-row items-center gap-6 text-center md:text-left">
-            <div className="w-20 h-20 bg-red-500/10 rounded-3xl flex items-center justify-center border border-red-500/20 flex-shrink-0">
-              <svg className="h-10 w-10 text-red-500" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M13 16h-1v-4h-1m1-4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z" /></svg>
+            <div className="w-20 h-20 bg-emerald-500/10 rounded-3xl flex items-center justify-center border border-emerald-500/20 flex-shrink-0">
+              <svg className="h-10 w-10 text-emerald-500" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M5 12h14M5 12l4-4m-4 4l4 4" /></svg>
             </div>
             <div>
-              <h2 className="text-3xl font-black tracking-tight">Almost there! You found the wrong URL.</h2>
-              <p className="text-slate-400 font-medium">The <code>mongodb+srv://</code> string is for backend drivers. This app needs the <b>HTTPS Data API Endpoint</b>.</p>
+              <h2 className="text-3xl font-black tracking-tight">Supabase Config Required</h2>
+              <p className="text-slate-400 font-medium">Link your Supabase project to start marking attendance.</p>
             </div>
           </div>
 
@@ -130,52 +128,46 @@ const EmployeeTerminal: React.FC = () => {
             <div className="bg-indigo-600/10 border border-indigo-500/20 p-6 rounded-[2rem] space-y-4">
               <h3 className="text-[10px] font-black uppercase tracking-widest text-indigo-400 flex items-center gap-2">
                 <span className="w-5 h-5 bg-indigo-500 rounded-full flex items-center justify-center text-white text-[8px]">1</span>
-                Finding your URL
+                Project Credentials
               </h3>
               <ul className="text-xs text-slate-300 space-y-3 font-medium">
-                <li className="flex gap-2"><span>•</span> <span>Go to <b>App Services</b> in the top navigation.</span></li>
-                <li className="flex gap-2"><span>•</span> <span>Click on your app named <b>"face_api"</b>.</span></li>
-                <li className="flex gap-2"><span>•</span> <span>Select <b>Data API</b> on the left sidebar.</span></li>
-                <li className="flex gap-2 font-bold text-white"><span>•</span> <span>Copy the <b>URL Endpoint</b> (starts with <code>https://...</code>).</span></li>
+                <li>• Go to <b>Project Settings</b> &gt; <b>API</b>.</li>
+                <li>• Copy <b>Project URL</b> &rarr; <code>SUPABASE_URL</code>.</li>
+                <li>• Copy <b>anon public key</b> &rarr; <code>SUPABASE_ANON_KEY</code>.</li>
               </ul>
             </div>
 
             <div className="bg-emerald-600/10 border border-emerald-500/20 p-6 rounded-[2rem] space-y-4">
               <h3 className="text-[10px] font-black uppercase tracking-widest text-emerald-400 flex items-center gap-2">
                 <span className="w-5 h-5 bg-emerald-500 rounded-full flex items-center justify-center text-white text-[8px]">2</span>
-                Configuration Status
+                Table Structure
               </h3>
-              <div className="space-y-2">
-                <div className="flex justify-between items-center text-[10px]">
-                  <span className="text-slate-500 font-bold">API KEY:</span>
-                  <span className="text-emerald-400 font-mono">al-NmU... (CORRECT)</span>
-                </div>
-                <div className="flex justify-between items-center text-[10px]">
-                  <span className="text-slate-500 font-bold">DATA SOURCE:</span>
-                  <span className="text-emerald-400 font-mono">face_api (CORRECT)</span>
-                </div>
-                <div className="flex justify-between items-center text-[10px]">
-                  <span className="text-slate-500 font-bold">URL:</span>
-                  <span className="text-red-500 font-mono font-black tracking-tighter">INCORRECT (SRV)</span>
-                </div>
-              </div>
+              <p className="text-[10px] text-slate-400">Create these tables in SQL Editor:</p>
+              <code className="text-[8px] block bg-black/40 p-2 rounded text-emerald-300 overflow-x-auto whitespace-pre">
+                {`create table users (...);
+create table attendance (...);`}
+              </code>
             </div>
           </div>
 
-          <div className="p-6 bg-black/40 rounded-2xl border border-white/5 space-y-2 overflow-hidden">
-            <p className="text-[9px] font-black text-slate-500 uppercase tracking-widest">The URL you provided (Replace this):</p>
-            <code className="text-[10px] text-red-400 break-all block leading-relaxed opacity-60">
-              {currentUrl || 'No URL found in environment variables.'}
-            </code>
+          <div className="p-6 bg-black/40 rounded-2xl border border-white/5 space-y-3">
+            <div className="flex justify-between text-[10px] border-b border-white/5 pb-2">
+               <span className="text-slate-500 uppercase font-black">Detected URL:</span>
+               <span className={process.env.SUPABASE_URL ? "text-emerald-400" : "text-red-400"}>
+                 {process.env.SUPABASE_URL ? "CONFIGURED" : "MISSING"}
+               </span>
+            </div>
+            <div className="flex justify-between text-[10px]">
+               <span className="text-slate-500 uppercase font-black">Detected Key:</span>
+               <span className={process.env.SUPABASE_ANON_KEY ? "text-emerald-400" : "text-red-400"}>
+                 {process.env.SUPABASE_ANON_KEY ? "CONFIGURED" : "MISSING"}
+               </span>
+            </div>
           </div>
 
           <button onClick={() => window.location.reload()} className="w-full py-5 bg-white text-black font-black rounded-2xl hover:bg-slate-200 transition-all shadow-xl active:scale-95">
-            I've updated the URL, Try Again
+            Check Connection
           </button>
-
-          <p className="text-center text-[9px] text-slate-600 font-bold uppercase tracking-[0.2em]">
-            Need help? Look for a URL like: <code>https://data.mongodb-api.com/app/face_api-...</code>
-          </p>
         </div>
       </div>
     );
@@ -187,13 +179,13 @@ const EmployeeTerminal: React.FC = () => {
 
       <div className="max-w-2xl w-full space-y-8 relative z-10">
         <header className="text-center space-y-3">
-          <div className="bg-indigo-600 w-20 h-20 rounded-3xl flex items-center justify-center mx-auto shadow-2xl mb-6 border border-white/10 ring-8 ring-indigo-500/5">
+          <div className="bg-emerald-600 w-20 h-20 rounded-3xl flex items-center justify-center mx-auto shadow-2xl mb-6 border border-white/10 ring-8 ring-emerald-500/5">
             <svg className="h-10 w-10 text-white" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 11c0 3.517-1.009 6.799-2.753 9.571m-3.44-2.04l.054-.09A13.916 13.916 0 008 11a4 4 0 118 0c0 1.017-.07 2.019-.203 3" /></svg>
           </div>
           <h1 className="text-5xl font-black tracking-tighter">VisionCheck</h1>
           <div className="flex items-center justify-center gap-2">
             <div className={`h-1.5 w-1.5 rounded-full bg-emerald-500 animate-pulse`} />
-            <p className="text-slate-400 font-bold uppercase text-[10px] tracking-[0.4em]">System Online • face_api Cluster Linked</p>
+            <p className="text-slate-400 font-bold uppercase text-[10px] tracking-[0.4em]">System Online • Supabase Linked</p>
           </div>
         </header>
 
@@ -256,7 +248,7 @@ const EmployeeTerminal: React.FC = () => {
       </div>
 
       <footer className="mt-16 text-slate-600 font-bold text-[10px] uppercase tracking-[0.5em] text-center opacity-50">
-        VisionCheck AI • face_api Cluster Linked
+        VisionCheck AI • Powered by Supabase
       </footer>
     </div>
   );

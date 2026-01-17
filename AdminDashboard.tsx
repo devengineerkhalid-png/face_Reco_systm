@@ -26,12 +26,10 @@ const AdminDashboard: React.FC = () => {
         dbService.getLogs()
       ]);
       
-      // Check if fetchedUsers is an array before setting state to avoid type errors with { error: string }
       if (Array.isArray(fetchedUsers)) {
         setUsers(fetchedUsers);
       }
 
-      // Check if fetchedLogs is an array before setting state to avoid type errors with { error: string }
       if (Array.isArray(fetchedLogs)) {
         setAttendance(fetchedLogs);
       }
@@ -87,7 +85,7 @@ const AdminDashboard: React.FC = () => {
         <header className="flex flex-col md:flex-row justify-between items-start md:items-center gap-4">
           <div>
             <h1 className="text-4xl font-black text-slate-900 tracking-tight">System Audit</h1>
-            <p className="text-slate-500 font-bold uppercase text-[10px] tracking-[0.4em]">MongoDB Atlas Feed</p>
+            <p className="text-slate-500 font-bold uppercase text-[10px] tracking-[0.4em]">Supabase Realtime Feed</p>
           </div>
           <div className="flex gap-4 w-full md:w-auto">
             <button onClick={loadData} disabled={isLoading} className="flex-1 md:flex-none px-6 py-3 bg-white border border-slate-200 rounded-2xl font-bold text-sm hover:bg-slate-100 disabled:opacity-50">
@@ -106,7 +104,7 @@ const AdminDashboard: React.FC = () => {
                  </thead>
                  <tbody className="divide-y divide-slate-100">
                    {attendance.length === 0 ? (
-                     <tr><td colSpan={3} className="px-8 py-12 text-center text-slate-400 font-bold italic">No records found in Atlas.</td></tr>
+                     <tr><td colSpan={3} className="px-8 py-12 text-center text-slate-400 font-bold italic">No records found in Supabase.</td></tr>
                    ) : attendance.map(a => (
                      <tr key={a.id} className="hover:bg-slate-50 transition-colors">
                        <td className="px-8 py-6 font-black text-slate-700">{a.userName}</td>
@@ -124,7 +122,7 @@ const AdminDashboard: React.FC = () => {
           <div className="bg-slate-900 p-10 rounded-[3rem] text-white h-fit space-y-8 shadow-2xl">
              <div className="flex items-center gap-3 border-b border-white/10 pb-6">
                 <div className="h-3 w-3 rounded-full bg-emerald-500 animate-pulse" />
-                <h3 className="font-black text-xl">Cloud Statistics</h3>
+                <h3 className="font-black text-xl">Supabase Statistics</h3>
              </div>
              <div className="grid grid-cols-2 lg:grid-cols-1 gap-6">
                 <div>

@@ -6,10 +6,8 @@ export default defineConfig({
   plugins: [react()],
   define: {
     'process.env.API_KEY': JSON.stringify(process.env.API_KEY),
-    'process.env.MONGODB_API_KEY': JSON.stringify(process.env.MONGODB_API_KEY),
-    'process.env.MONGODB_URL': JSON.stringify(process.env.MONGODB_URL),
-    'process.env.MONGODB_DATA_SOURCE': JSON.stringify(process.env.MONGODB_DATA_SOURCE),
-    'process.env.MONGODB_DATABASE': JSON.stringify(process.env.MONGODB_DATABASE),
+    'process.env.SUPABASE_URL': JSON.stringify(process.env.SUPABASE_URL || process.env.NEXT_PUBLIC_SUPABASE_URL),
+    'process.env.SUPABASE_ANON_KEY': JSON.stringify(process.env.SUPABASE_ANON_KEY || process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY),
   },
   build: {
     outDir: 'dist',
