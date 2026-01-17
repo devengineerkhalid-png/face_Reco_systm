@@ -1,7 +1,7 @@
 
 // Replaces geminiService.ts
-// Fix: Changed from namespace import to default import to resolve TS errors on 'any' type from esm.sh wildcard declaration
-import faceapi from 'https://esm.sh/@vladmandic/face-api';
+// Fix: Reverted to namespace import because face-api.js does not provide a default export.
+import * as faceapi from 'https://esm.sh/@vladmandic/face-api';
 import { User, RecognitionResult } from "../types";
 
 let modelsLoaded = false;
@@ -11,7 +11,7 @@ const MODEL_URL = 'https://cdn.jsdelivr.net/npm/@vladmandic/face-api/model/';
 export const initModels = async () => {
   if (modelsLoaded) return;
   try {
-    // Fix: Property 'nets' is now accessible via 'any' typed default import
+    // Property 'nets' is accessible via the namespace
     await Promise.all([
       faceapi.nets.ssdMobilenetv1.loadFromUri(MODEL_URL),
       faceapi.nets.faceLandmark68Net.loadFromUri(MODEL_URL),
@@ -41,8 +41,7 @@ export const recognizeFaceLocal = async (
   await initModels();
 
   const img = await base64ToImage(currentPhoto);
-  // Fix: Property 'detectSingleFace' is now accessible
-  const detection = await faceapi.detectSingleFace(img)
+  const detection = await (faceapi as any).detectSingleFace(img)
     .withFaceLandmarks()
     .withFaceDescriptor();
 
@@ -75,8 +74,7 @@ export const recognizeFaceLocal = async (
   for (const user of registeredUsers) {
     if (!user.descriptor) continue;
     
-    // Fix: Property 'euclideanDistance' is now accessible
-    const distance = faceapi.euclideanDistance(currentDescriptor, new Float32Array(user.descriptor));
+    const distance = (faceapi as any).euclideanDistance(currentDescriptor, new Float32Array(user.descriptor));
     if (distance < bestMatch.distance) {
       bestMatch = { name: user.name, distance, userId: user.id };
     }
@@ -91,7 +89,7 @@ export const recognizeFaceLocal = async (
     recognized,
     name: recognized ? bestMatch.name : '',
     confidence: recognized ? confidence : 0,
-    wearingMask: false, // face-api.js doesn't natively do mask detection without additional model
+    wearingMask: false, 
     message: recognized ? "Identity Verified" : "Face not found in database",
     descriptor: Array.from(currentDescriptor)
   };
