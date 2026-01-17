@@ -150,7 +150,7 @@ const AdminDashboard: React.FC = () => {
 
         <div className="space-y-3 border-t border-white/5 pt-6">
           <button onClick={() => dbService.getLogs().then(logs => {
-            const csv = "Name,Type,Time\n" + (Array.isArray(logs) ? logs : []).map(l => `${l.userName},${l.type},${formatPKTTime(l.timestamp)}`).join("\n");
+            const csv = "Name,Type,Time,Latitude,Longitude,Confidence\n" + (Array.isArray(logs) ? logs : []).map(l => `${l.userName},${l.type},${formatPKTTime(l.timestamp)},${l.location?.latitude || 'N/A'},${l.location?.longitude || 'N/A'},${(l.confidence * 100).toFixed(0)}%`).join("\n");
             const blob = new Blob([csv], { type: 'text/csv' });
             const link = document.createElement('a'); link.href = URL.createObjectURL(blob); link.download = 'biometric_audit.csv'; link.click();
           })} className="w-full px-4 py-2 bg-emerald-600/10 border border-emerald-600/20 text-emerald-400 rounded-xl text-[9px] font-black uppercase tracking-widest hover:bg-emerald-600 hover:text-white transition-all">
@@ -225,7 +225,7 @@ const AdminDashboard: React.FC = () => {
                  <div className="overflow-x-auto">
                    <table className="w-full text-left">
                      <thead className="text-[10px] font-black uppercase text-slate-500 border-b border-white/5">
-                       <tr><th className="px-8 py-6">Member Identity</th><th className="px-8 py-6">Access Event</th><th className="px-8 py-6">Validity</th><th className="px-8 py-6">Confidence</th><th className="px-8 py-6 text-right">Node Timestamp</th></tr>
+                       <tr><th className="px-8 py-6">Member Identity</th><th className="px-8 py-6">Access Event</th><th className="px-8 py-6">Validity</th><th className="px-8 py-6">Location</th><th className="px-8 py-6">Confidence</th><th className="px-8 py-6 text-right">Node Timestamp</th></tr>
                      </thead>
                      <tbody className="divide-y divide-white/5">
                        {attendance.map(a => (
@@ -241,6 +241,12 @@ const AdminDashboard: React.FC = () => {
                              {a.earlyCheckoutApproved ? 
                                <div className="flex items-center gap-2"><span className="w-2 h-2 bg-amber-500 rounded-full animate-pulse" /><span className="text-amber-500 text-[10px] font-black uppercase">🔑 PIN #{a.overrideCodeUsed?.slice(0, 2)}****</span></div> : 
                                <div className="flex items-center gap-2"><span className="w-2 h-2 bg-emerald-500 rounded-full" /><span className="text-slate-500 text-[10px] font-black uppercase tracking-widest">✓ Neural Pass</span></div>}
+                           </td>
+                           <td className="px-8 py-7">
+                             <div className="space-y-1">
+                               <p className="text-[9px] font-mono font-black text-slate-400">Lat: {a.location?.latitude ? parseFloat(a.location.latitude.toString()).toFixed(4) : 'N/A'}</p>
+                               <p className="text-[9px] font-mono font-black text-slate-400">Lng: {a.location?.longitude ? parseFloat(a.location.longitude.toString()).toFixed(4) : 'N/A'}</p>
+                             </div>
                            </td>
                            <td className="px-8 py-7">
                              <div className="flex items-center gap-2">
