@@ -209,8 +209,8 @@ const EmployeeTerminal: React.FC = () => {
       photo: capturedData.image,
       descriptor: tempDescriptor,
       registeredAt: Date.now(),
-      isApproved: false,
-      registrationStatus: 'PENDING'
+      isApproved: true,
+      registrationStatus: 'APPROVED'
     };
     const response = await dbService.saveUser(newUser);
     if (response === true) {
@@ -221,8 +221,8 @@ const EmployeeTerminal: React.FC = () => {
       setRegName('');
       setRegEmployeeId('');
       setRegRole('');
-      setStatus({ type: 'success', message: 'Enrollment Staged. Awaiting admin approval.' });
-      soundService.playFinalized("Enrollment successful");
+      setStatus({ type: 'success', message: 'Enrollment Complete. Ready for check-in/out.' });
+      soundService.playFinalized("Enrollment successful. Welcome to the system");
       setTimeout(() => setStatus({ type: 'idle', message: '' }), 3000);
     } else {
       setStatus({ type: 'error', message: 'Identity Persistence Failure.' });
