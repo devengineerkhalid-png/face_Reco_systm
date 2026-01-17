@@ -7,11 +7,16 @@ export const recognizeFace = async (
   registeredUsers: User[]
 ): Promise<RecognitionResult> => {
   if (registeredUsers.length === 0) {
-    return { recognized: false, name: '', confidence: 0, wearingMask: false, message: "Empty database." };
+    return { recognized: false, name: '', confidence: 0, wearingMask: false, message: "No registered users in database." };
+  }
+
+  const apiKey = process.env.API_KEY;
+  if (!apiKey) {
+    throw new Error("Missing API Key. Please ensure Gemini API Key is configured.");
   }
 
   // Initialize right before use per guidelines
-  const ai = new GoogleGenAI({ apiKey: process.env.API_KEY });
+  const ai = new GoogleGenAI({ apiKey });
   
   const getBase64Data = (base64: string) => base64.split(',')[1];
 
@@ -36,10 +41,10 @@ export const recognizeFace = async (
       contents: [
         {
           parts: [
-            { text: "ROLE: Biometric Security Engine. Task: Verify the 'Current Scan' identity against the 'Authorized Database' photos provided below." },
+            { text: "ROLE: Biometric Facial Comparison Engine. Your task is to compare the 'CURRENT SCAN' face against the faces in the 'AUTHORIZED DATABASE'." },
             { text: `AUTHORIZED DATABASE METADATA:\n${referenceMetadata}` },
             ...referencePhotos,
-            { text: "INSTRUCTION: Compare the faces. Return JSON identifying the matched person or 'recognized: false'. Also detect if a face mask is being worn." },
+            { text: "INSTRUCTIONS:\n1. Compare features precisely.\n2. If a match is found, return that name.\n3. If no match is found, explain why in the 'message' field (e.g., 'Unknown Face', 'Blurry Image').\n4. Confidence should be 0.0 to 1.0." },
             { text: "CURRENT SCAN FOR VERIFICATION:" },
             currentPart
           ]
@@ -51,20 +56,22 @@ export const recognizeFace = async (
           type: Type.OBJECT,
           properties: {
             recognized: { type: Type.BOOLEAN },
-            name: { type: Type.STRING, description: "The exact name from metadata if matched" },
-            confidence: { type: Type.NUMBER, description: "Match score from 0.0 to 1.0" },
-            wearingMask: { type: Type.BOOLEAN }
+            name: { type: Type.STRING, description: "The exact name from metadata if matched, else empty string." },
+            confidence: { type: Type.NUMBER, description: "Confidence score (0 to 1)." },
+            wearingMask: { type: Type.BOOLEAN, description: "Whether the subject is wearing a mask." },
+            message: { type: Type.STRING, description: "Reason for failure or successful match details." }
           },
-          required: ["recognized", "name", "confidence", "wearingMask"]
+          required: ["recognized", "name", "confidence", "wearingMask", "message"]
         },
       },
     });
 
     const resultText = response.text;
-    if (!resultText) throw new Error("Empty AI Response");
+    if (!resultText) throw new Error("AI returned empty content.");
     return JSON.parse(resultText) as RecognitionResult;
-  } catch (error) {
+  } catch (error: any) {
     console.error("AI Recognition Error:", error);
-    return { recognized: false, name: '', confidence: 0, wearingMask: false };
+    const msg = error?.message || "Internal Biometric Processing Error";
+    return { recognized: false, name: '', confidence: 0, wearingMask: false, message: msg };
   }
 };

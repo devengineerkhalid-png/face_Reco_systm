@@ -7,14 +7,18 @@
     <title>VisionCheck AI Attendance</title>
     <script src="https://cdn.tailwindcss.com"></script>
     <script>
-      // Shim process.env for browser ESM compatibility
-      window.process = {
-        env: {
-          API_KEY: "",
-          SUPABASE_URL: "https://rdxprqbpmqfoiewvizbq.supabase.co",
-          SUPABASE_ANON_KEY: "sb_publishable_JktQyKPJ-xJw3rC-qz5szQ_2mhLizSX"
-        }
-      };
+      // Non-destructive shim for process.env
+      window.process = window.process || { env: {} };
+      window.process.env = window.process.env || {};
+      
+      // Default Supabase configuration if not provided by environment
+      if (!window.process.env.SUPABASE_URL) {
+        window.process.env.SUPABASE_URL = "https://rdxprqbpmqfoiewvizbq.supabase.co";
+      }
+      if (!window.process.env.SUPABASE_ANON_KEY) {
+        window.process.env.SUPABASE_ANON_KEY = "sb_publishable_JktQyKPJ-xJw3rC-qz5szQ_2mhLizSX";
+      }
+      // Note: API_KEY is intentionally left alone to be picked up from the environment injection
     </script>
     <script type="importmap">
 {
