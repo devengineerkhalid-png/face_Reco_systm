@@ -109,7 +109,13 @@ const packLog = (log: AttendanceRecord): any => {
 export const dbService = {
   async getPolicy(): Promise<AppPolicy> {
     const result = await request('users', 'GET', undefined, `?id=eq.${POLICY_RECORD_ID}`);
-    const defaultPolicy: AppPolicy = { enforceShiftDuration: true, requiredHours: 8, dailyBypassSecret: '1234' };
+    // Fix: Added missing admin2FASecret to satisfy AppPolicy interface
+    const defaultPolicy: AppPolicy = { 
+      enforceShiftDuration: true, 
+      requiredHours: 8, 
+      dailyBypassSecret: '1234',
+      admin2FASecret: 'MASTER-SECRET-VISION-CHECK'
+    };
     
     if (Array.isArray(result) && result.length > 0) {
       try {

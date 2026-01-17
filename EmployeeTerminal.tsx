@@ -10,10 +10,17 @@ const MS_PER_HOUR = 60 * 60 * 1000;
 const EmployeeTerminal: React.FC = () => {
   const [users, setUsers] = useState<User[]>([]);
   const [attendance, setAttendance] = useState<AttendanceRecord[]>([]);
-  const [policy, setPolicy] = useState<AppPolicy>({ enforceShiftDuration: true, requiredHours: 8, dailyBypassSecret: '1234' });
+  // Fix: Added missing admin2FASecret to match AppPolicy interface
+  const [policy, setPolicy] = useState<AppPolicy>({ 
+    enforceShiftDuration: true, 
+    requiredHours: 8, 
+    dailyBypassSecret: '1234',
+    admin2FASecret: 'MASTER-SECRET-VISION-CHECK' 
+  });
   const [activeAction, setActiveAction] = useState<AttendanceType | 'REGISTER' | null>(null);
   const [dbState, setDbState] = useState<'CONNECTING' | 'CONNECTED' | 'ERROR_CONFIG'>('CONNECTING');
   const [aiLoaded, setAiLoaded] = useState(false);
+  const [cameraRetryKey, setCameraRetryKey] = useState(0); // Key used to force camera remount for retakes
   
   const [regName, setRegName] = useState('');
   const [regEmployeeId, setRegEmployeeId] = useState('');
@@ -125,9 +132,12 @@ const EmployeeTerminal: React.FC = () => {
         }
       } else {
         setStatus({ type: 'error', message: result.message || 'Identity Not Found' });
+        // Auto-retry camera for verification too
+        setCameraRetryKey(prev => prev + 1);
       }
     } catch (err: any) {
       setStatus({ type: 'error', message: 'Local AI Processing Error' });
+      setCameraRetryKey(prev => prev + 1);
     }
   };
 
@@ -175,10 +185,8 @@ const EmployeeTerminal: React.FC = () => {
   const handleOverrideSubmit = async () => {
     setOverrideError(null);
     try {
-      // Re-fetch policy on submit to ensure we have the absolute latest daily secret from the Admin
       const latestPolicy = await dbService.getPolicy();
       setPolicy(latestPolicy);
-      
       const dailyPin = calculatePIN(latestPolicy.dailyBypassSecret);
       
       if (overrideInput === dailyPin && pendingCheckoutData) {
@@ -231,22 +239,28 @@ const EmployeeTerminal: React.FC = () => {
   const onRegisterCapture = async (data: {image: string, video?: string}) => {
     setStatus({ type: 'loading', message: 'Extracting Neural Features...' });
     try {
+      // Check for face + check if it matches existing users to prevent double registration
       const result = await recognizeFaceLocal(data.image, users);
       
       if (result.recognized) {
-        setStatus({ type: 'error', message: `Face already registered: ${result.name}` });
+        setStatus({ type: 'error', message: `Identity Conflict: This face is already enrolled as "${result.name}".` });
+        // Force retake automatically to clear the screen
+        setTimeout(() => setCameraRetryKey(prev => prev + 1), 2000);
         return;
       }
       
       if (result.descriptor) {
         setCapturedData(data);
         setTempDescriptor(result.descriptor);
-        setStatus({ type: 'success', message: 'Features Extracted' });
+        setStatus({ type: 'success', message: 'Neural Features Extracted' });
       } else {
-        setStatus({ type: 'error', message: result.message || 'Could not map face features.' });
+        // ENFORCEMENT: If no face found in area, trigger automatic retake
+        setStatus({ type: 'error', message: result.message || 'Biometric failure: No face detected. Starting automatic retake...' });
+        setTimeout(() => setCameraRetryKey(prev => prev + 1), 1500);
       }
     } catch (e) {
-      setStatus({ type: 'error', message: 'Local AI Error' });
+      setStatus({ type: 'error', message: 'Local AI Error. Retrying...' });
+      setTimeout(() => setCameraRetryKey(prev => prev + 1), 1500);
     }
   };
 
@@ -257,7 +271,7 @@ const EmployeeTerminal: React.FC = () => {
            <div className="w-16 h-16 border-4 border-indigo-500 border-t-transparent rounded-full animate-spin" />
            <div className="text-center space-y-2">
              <h2 className="text-2xl font-black tracking-tight">Initializing Local AI</h2>
-             <p className="text-slate-400 text-xs font-bold uppercase tracking-widest">Loading Neural Weights (SSD-Mobilenet)</p>
+             <p className="text-slate-400 text-xs font-bold uppercase tracking-widest">Loading Neural Weights (Tiny-Face)</p>
            </div>
         </div>
       </div>
@@ -321,7 +335,7 @@ const EmployeeTerminal: React.FC = () => {
               <svg className="h-12 w-12" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M17 16l4-4m0 0l-4-4m4 4H7" /></svg>
               <span className="font-black uppercase tracking-widest text-[11px]">Check-Out</span>
             </button>
-            <button onClick={() => setActiveAction('REGISTER')} className="group p-8 bg-slate-800 rounded-[2.5rem] hover:scale-105 transition-all border border-slate-700 flex flex-col items-center gap-4">
+            <button onClick={() => { setActiveAction('REGISTER'); setCameraRetryKey(k => k + 1); }} className="group p-8 bg-slate-800 rounded-[2.5rem] hover:scale-105 transition-all border border-slate-700 flex flex-col items-center gap-4">
               <svg className="h-12 w-12 text-slate-400 group-hover:text-white" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 4v16m8-8H4" /></svg>
               <span className="font-black uppercase tracking-widest text-[11px]">Enroll User</span>
             </button>
@@ -329,7 +343,7 @@ const EmployeeTerminal: React.FC = () => {
         ) : (
           <div className="space-y-6">
             {activeAction === 'REGISTER' && capturedData ? (
-              <div className="bg-slate-800 p-8 md:p-10 rounded-[3rem] border border-slate-700 space-y-6 shadow-3xl">
+              <div className="bg-slate-800 p-8 md:p-10 rounded-[3rem] border border-slate-700 space-y-6 shadow-3xl animate-in zoom-in-95">
                  <div className="flex items-center gap-6">
                    <img src={capturedData.image} className="w-20 h-20 md:w-24 md:h-24 rounded-3xl object-cover ring-4 ring-indigo-500/30" />
                    <div>
@@ -345,7 +359,7 @@ const EmployeeTerminal: React.FC = () => {
                  <button onClick={handleRegister} disabled={status.type === 'loading'} className="w-full py-5 bg-indigo-600 text-white rounded-2xl font-black text-lg hover:bg-indigo-700 disabled:opacity-50">
                    {status.type === 'loading' ? 'Syncing...' : 'Complete Enrollment'}
                  </button>
-                 <button onClick={() => { setCapturedData(null); setTempDescriptor(null); }} className="w-full text-[10px] text-slate-500 uppercase font-black tracking-widest">Retake Biometrics</button>
+                 <button onClick={() => { setCapturedData(null); setTempDescriptor(null); setCameraRetryKey(k => k + 1); setStatus({ type: 'idle', message: '' }); }} className="w-full text-[10px] text-slate-500 uppercase font-black tracking-widest hover:text-white transition-colors">Retake Biometrics</button>
               </div>
             ) : (
               <div className="bg-slate-800 p-8 rounded-[3rem] border border-slate-700 overflow-hidden relative shadow-3xl">
@@ -353,7 +367,11 @@ const EmployeeTerminal: React.FC = () => {
                   <h2 className="text-[11px] font-black uppercase tracking-[0.3em] text-indigo-400">{activeAction} Scanning</h2>
                   <button onClick={() => { setActiveAction(null); setStatus({ type: 'idle', message: '' }); }} className="text-slate-500 hover:text-white p-2"><svg className="h-6 w-6" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" /></svg></button>
                 </div>
-                <Camera onCapture={activeAction === 'REGISTER' ? onRegisterCapture : handleAttendanceScan} isRegistering={activeAction === 'REGISTER'} />
+                <Camera 
+                  key={cameraRetryKey} 
+                  onCapture={activeAction === 'REGISTER' ? onRegisterCapture : handleAttendanceScan} 
+                  isRegistering={activeAction === 'REGISTER'} 
+                />
               </div>
             )}
             

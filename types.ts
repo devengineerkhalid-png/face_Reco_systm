@@ -15,6 +15,7 @@ export interface AppPolicy {
   enforceShiftDuration: boolean;
   requiredHours: number;
   dailyBypassSecret: string;
+  admin2FASecret: string; // New field for 2FA
 }
 
 export interface AttendanceRecord {
