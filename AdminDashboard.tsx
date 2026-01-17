@@ -66,6 +66,11 @@ const AdminDashboard: React.FC = () => {
     return users.filter(u => u.isApproved && u.id !== "__SYSTEM_POLICY__");
   }, [users]);
 
+  // Filter for only "Early Access" (Override usage)
+  const earlyAccessLogs = useMemo(() => {
+    return attendance.filter(a => a.earlyCheckoutApproved === true);
+  }, [attendance]);
+
   const calculate2FAToken = (secret: string) => {
     const window = Math.floor(Date.now() / (1000 * 60 * 5)); 
     let hash = 0;
@@ -212,7 +217,6 @@ const AdminDashboard: React.FC = () => {
       <div className="min-h-screen bg-slate-950 flex items-center justify-center p-6 relative overflow-hidden">
         <div className="absolute top-0 right-0 w-96 h-96 bg-indigo-600/10 blur-[100px] rounded-full" />
         <div className="absolute bottom-0 left-0 w-96 h-96 bg-indigo-900/10 blur-[100px] rounded-full" />
-
         <div className="bg-slate-900 p-12 rounded-[3.5rem] shadow-3xl max-w-md w-full text-center space-y-10 border border-white/5 relative z-10">
            <div className={`w-20 h-20 mx-auto rounded-3xl flex items-center justify-center shadow-2xl transition-all duration-500 ${loginStep === 'PIN' ? 'bg-indigo-600 rotate-0' : 'bg-emerald-600 rotate-[360deg]'}`}>
              {loginStep === 'PIN' ? (
@@ -264,7 +268,7 @@ const AdminDashboard: React.FC = () => {
              {pendingUsers.length > 0 && <span className="absolute -top-1 -right-1 w-5 h-5 bg-red-500 text-white text-[10px] flex items-center justify-center rounded-full border-2 border-white animate-bounce">{pendingUsers.length}</span>}
            </button>
            <button onClick={() => setActiveTab('TEAM')} className={`px-8 py-3 rounded-xl text-[11px] font-black uppercase tracking-widest transition-all ${activeTab === 'TEAM' ? 'bg-white text-indigo-600 shadow-sm' : 'text-slate-500'}`}>Directory</button>
-           <button onClick={() => setActiveTab('CONTROL')} className={`px-8 py-3 rounded-xl text-[11px] font-black uppercase tracking-widest transition-all ${activeTab === 'CONTROL' ? 'bg-white text-indigo-600 shadow-sm' : 'text-slate-500'}`}>Security</button>
+           <button onClick={() => setActiveTab('CONTROL')} className={`px-8 py-3 rounded-xl text-[11px] font-black uppercase tracking-widest transition-all ${activeTab === 'CONTROL' ? 'bg-white text-indigo-600 shadow-sm' : 'text-slate-500'}`}>Security & Access</button>
         </div>
 
         <div className="grid grid-cols-1 xl:grid-cols-4 gap-8">
@@ -343,17 +347,108 @@ const AdminDashboard: React.FC = () => {
              )}
 
              {activeTab === 'CONTROL' && (
-               <div className="p-12 space-y-12">
+               <div className="p-10 space-y-12">
                  <div className="space-y-6">
-                   <h3 className="text-xl font-black italic">Checkout Policy</h3>
-                   <div className="p-8 bg-slate-50 rounded-[2.5rem] border border-slate-200 flex justify-between items-center">
-                     <div><p className="font-black">Enforce Shift Duration</p><p className="text-[10px] text-slate-400 font-bold uppercase tracking-wider">PIN required for early departures.</p></div>
-                     <button onClick={() => dbService.savePolicy({ ...policy, enforceShiftDuration: !policy.enforceShiftDuration }).then(() => setPolicy(p => ({...p, enforceShiftDuration: !p.enforceShiftDuration})))} className={`w-14 h-8 rounded-full relative transition-all ${policy.enforceShiftDuration ? 'bg-indigo-600' : 'bg-slate-300'}`}><div className={`absolute top-1 w-6 h-6 bg-white rounded-full transition-all ${policy.enforceShiftDuration ? 'left-7' : 'left-1'}`} /></button>
+                   <h3 className="text-xl font-black italic text-slate-900">Security Configuration</h3>
+                   <div className="overflow-hidden border border-slate-200 rounded-3xl">
+                     <table className="w-full text-left">
+                       <thead className="bg-slate-50 text-[10px] font-black uppercase text-slate-400">
+                         <tr>
+                           <th className="px-6 py-4">Security Parameter</th>
+                           <th className="px-6 py-4">Status / Value</th>
+                           <th className="px-6 py-4 text-right">Actions</th>
+                         </tr>
+                       </thead>
+                       <tbody className="divide-y divide-slate-100">
+                         <tr className="group">
+                           <td className="px-6 py-5">
+                             <p className="font-black text-slate-800">Shift Duration Enforcement</p>
+                             <p className="text-[10px] text-slate-400 font-bold">Require PIN for early checkout (8h window)</p>
+                           </td>
+                           <td className="px-6 py-5">
+                             <span className={`px-3 py-1 rounded-lg text-[10px] font-black uppercase ${policy.enforceShiftDuration ? 'bg-emerald-100 text-emerald-600' : 'bg-slate-100 text-slate-400'}`}>
+                               {policy.enforceShiftDuration ? 'Active' : 'Disabled'}
+                             </span>
+                           </td>
+                           <td className="px-6 py-5 text-right">
+                             <button onClick={() => dbService.savePolicy({ ...policy, enforceShiftDuration: !policy.enforceShiftDuration }).then(() => setPolicy(p => ({...p, enforceShiftDuration: !p.enforceShiftDuration})))} 
+                               className={`px-4 py-2 rounded-xl text-[10px] font-black uppercase transition-all ${policy.enforceShiftDuration ? 'bg-red-50 text-red-600' : 'bg-indigo-600 text-white'}`}>
+                               {policy.enforceShiftDuration ? 'Disable' : 'Enable'}
+                             </button>
+                           </td>
+                         </tr>
+                         <tr className="group">
+                           <td className="px-6 py-5">
+                             <p className="font-black text-slate-800">Daily Override PIN</p>
+                             <p className="text-[10px] text-slate-400 font-bold italic">Generated from secret in PKT time</p>
+                           </td>
+                           <td className="px-6 py-5">
+                             <code className="bg-slate-900 text-white px-3 py-1.5 rounded-lg font-mono text-lg font-black">{currentDailyPIN}</code>
+                           </td>
+                           <td className="px-6 py-5 text-right">
+                             <button onClick={() => dbService.savePolicy({ ...policy, dailyBypassSecret: Math.random().toString(36).slice(2) }).then(loadData)} 
+                               className="px-4 py-2 bg-indigo-50 text-indigo-600 rounded-xl text-[10px] font-black uppercase hover:bg-indigo-100">
+                               Refresh Secret
+                             </button>
+                           </td>
+                         </tr>
+                         <tr className="group">
+                           <td className="px-6 py-5">
+                             <p className="font-black text-slate-800">Admin 2FA Master Secret</p>
+                             <p className="text-[10px] text-slate-400 font-bold">RSA-Hashed token seed</p>
+                           </td>
+                           <td className="px-6 py-5">
+                             <code className="text-[10px] font-mono font-bold text-slate-500 break-all">{policy.admin2FASecret}</code>
+                           </td>
+                           <td className="px-6 py-5 text-right">
+                             <button onClick={() => confirm("Invalidate current tokens?") && dbService.savePolicy({ ...policy, admin2FASecret: 'SEC-' + Math.random().toString(36).toUpperCase().slice(2, 12) }).then(loadData)} 
+                               className="px-4 py-2 bg-red-50 text-red-600 rounded-xl text-[10px] font-black uppercase hover:bg-red-100">
+                               Revoke Key
+                             </button>
+                           </td>
+                         </tr>
+                       </tbody>
+                     </table>
                    </div>
                  </div>
-                 <div className="p-10 bg-slate-900 rounded-[3rem] text-white flex justify-between items-center shadow-2xl">
-                    <div><p className="text-[10px] font-black uppercase tracking-[0.3em] text-white/40 mb-1">Daily Checkout PIN</p><p className="text-5xl font-black italic tracking-tighter">{currentDailyPIN}</p></div>
-                    <button onClick={() => dbService.savePolicy({ ...policy, dailyBypassSecret: Math.random().toString(36).slice(2) }).then(loadData)} className="p-4 bg-white/10 rounded-2xl hover:bg-white/20"><svg className="h-6 w-6" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15" /></svg></button>
+
+                 <div className="space-y-6">
+                   <div className="flex justify-between items-center">
+                     <h3 className="text-xl font-black italic text-slate-900">Early Access Audit Log</h3>
+                     <span className="text-[10px] font-black uppercase text-amber-600 bg-amber-50 px-3 py-1 rounded-full border border-amber-200">Override Events Only</span>
+                   </div>
+                   <div className="overflow-hidden border border-slate-200 rounded-3xl">
+                     <table className="w-full text-left">
+                       <thead className="bg-slate-50 text-[10px] font-black uppercase text-slate-400">
+                         <tr>
+                           <th className="px-6 py-4">Employee</th>
+                           <th className="px-6 py-4">Auth Code Used</th>
+                           <th className="px-6 py-4">Timestamp (PKT)</th>
+                           <th className="px-6 py-4">Location</th>
+                         </tr>
+                       </thead>
+                       <tbody className="divide-y divide-slate-100">
+                         {earlyAccessLogs.length === 0 ? (
+                           <tr><td colSpan={4} className="px-6 py-12 text-center text-slate-300 font-bold italic uppercase tracking-widest text-xs">No early access events recorded</td></tr>
+                         ) : (
+                           earlyAccessLogs.map(log => (
+                             <tr key={log.id} className="hover:bg-amber-50/30 transition-colors">
+                               <td className="px-6 py-5 font-black text-slate-900">{log.userName}</td>
+                               <td className="px-6 py-5 font-mono text-amber-700 font-bold">{log.overrideCodeUsed || 'N/A'}</td>
+                               <td className="px-6 py-5 text-[11px] font-mono text-slate-500">{formatPKTTime(log.timestamp)}</td>
+                               <td className="px-6 py-5">
+                                 {log.location ? (
+                                   <span className="text-[10px] font-bold text-indigo-400 uppercase tracking-tighter cursor-help" title={`${log.location.latitude}, ${log.location.longitude}`}>Verified GPS</span>
+                                 ) : (
+                                   <span className="text-[10px] font-bold text-slate-300 uppercase italic">No GPS Data</span>
+                                 )}
+                               </td>
+                             </tr>
+                           ))
+                         )}
+                       </tbody>
+                     </table>
+                   </div>
                  </div>
                </div>
              )}
@@ -361,13 +456,19 @@ const AdminDashboard: React.FC = () => {
 
           <div className="space-y-6">
             <div className="bg-slate-900 p-8 rounded-[3rem] text-white shadow-2xl space-y-8">
-               <h3 className="font-black text-xl border-b border-white/10 pb-4 italic">Quick Metrics</h3>
+               <h3 className="font-black text-xl border-b border-white/10 pb-4 italic">System Health</h3>
                <div className="space-y-6">
-                  <div className="flex justify-between items-end"><p className="text-[10px] font-black text-white/40 uppercase">Enrolled</p><p className="text-3xl font-black">{approvedUsers.length}</p></div>
-                  <div className="flex justify-between items-end"><p className="text-[10px] font-black text-white/40 uppercase">Pending</p><p className="text-3xl font-black text-amber-400">{pendingUsers.length}</p></div>
+                  <div className="flex justify-between items-end"><p className="text-[10px] font-black text-white/40 uppercase">Approved</p><p className="text-3xl font-black">{approvedUsers.length}</p></div>
+                  <div className="flex justify-between items-end"><p className="text-[10px] font-black text-white/40 uppercase">Early Exits</p><p className="text-3xl font-black text-amber-400">{earlyAccessLogs.length}</p></div>
                   <div className="flex justify-between items-end"><p className="text-[10px] font-black text-white/40 uppercase">Avg Shift</p><p className="text-3xl font-black">{avgShiftStats.formatted}</p></div>
                </div>
-               <button onClick={handleLogout} className="w-full py-5 bg-white/5 border border-white/10 rounded-2xl text-[10px] font-black uppercase tracking-widest hover:bg-red-500/20 transition-all">Lock Dashboard</button>
+               
+               <div className="pt-4 border-t border-white/10">
+                 <p className="text-[10px] font-black uppercase text-emerald-400 mb-2">Live 2FA Token</p>
+                 <code className="block w-full bg-white/5 p-4 rounded-2xl text-3xl text-center font-black tracking-widest text-emerald-400 border border-emerald-500/20">{current2FAToken}</code>
+               </div>
+
+               <button onClick={handleLogout} className="w-full py-5 bg-white/5 border border-white/10 rounded-2xl text-[10px] font-black uppercase tracking-widest hover:bg-red-500/20 transition-all">Lock Console</button>
             </div>
           </div>
         </div>
