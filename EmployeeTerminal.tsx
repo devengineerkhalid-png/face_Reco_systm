@@ -29,6 +29,25 @@ const calculateDistance = (lat1: number, lon1: number, lat2: number, lon2: numbe
   return R * c;
 };
 
+// Debug function for testing geo-fencing
+const debugGeoFencing = (userLat: number, userLng: number) => {
+  const distance = calculateDistance(userLat, userLng, OFFICE_LATITUDE, OFFICE_LONGITUDE);
+  const isWithin = distance <= ALLOWED_RADIUS_METERS;
+
+  console.log('=== GEO-FENCING DEBUG ===');
+  console.log('Office Location:', OFFICE_LATITUDE, OFFICE_LONGITUDE);
+  console.log('User Location:', userLat, userLng);
+  console.log('Distance:', distance.toFixed(2), 'meters');
+  console.log('Allowed Radius:', ALLOWED_RADIUS_METERS, 'meters');
+  console.log('Is Within Fence:', isWithin);
+  console.log('========================');
+
+  return { distance, isWithin };
+};
+
+// Make debug function available globally for console testing
+(window as any).debugGeoFencing = debugGeoFencing;
+
 const isWithinGeoFence = (latitude: number, longitude: number): boolean => {
   const distance = calculateDistance(latitude, longitude, OFFICE_LATITUDE, OFFICE_LONGITUDE);
   return distance <= ALLOWED_RADIUS_METERS;
@@ -169,8 +188,17 @@ const EmployeeTerminal: React.FC = () => {
     }
 
     // Check if within geo-fence
+    const distance = calculateDistance(currentLocation.latitude, currentLocation.longitude, OFFICE_LATITUDE, OFFICE_LONGITUDE);
+    console.log('Geo-fencing debug:', {
+      userLocation: { lat: currentLocation.latitude, lng: currentLocation.longitude },
+      officeLocation: { lat: OFFICE_LATITUDE, lng: OFFICE_LONGITUDE },
+      distance: distance,
+      allowedRadius: ALLOWED_RADIUS_METERS,
+      isWithinFence: distance <= ALLOWED_RADIUS_METERS
+    });
+
     if (!isWithinGeoFence(currentLocation.latitude, currentLocation.longitude)) {
-      setStatus({ type: 'error', message: 'Outside of geo-fencing area. Check-in/out blocked.' });
+      setStatus({ type: 'error', message: `Outside of geo-fencing area. Distance: ${distance.toFixed(2)}m. Check-in/out blocked.` });
       soundService.playError();
       setTimeout(() => {
         setActiveAction(null);
