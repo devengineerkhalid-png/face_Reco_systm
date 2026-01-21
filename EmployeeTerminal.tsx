@@ -11,7 +11,7 @@ const MS_PER_HOUR = 60 * 60 * 1000;
 // Geo-fencing constants
 const OFFICE_LATITUDE = 34.056531224922225;
 const OFFICE_LONGITUDE = 71.56669378657806;
-const ALLOWED_RADIUS_METERS = 5;
+const ALLOWED_RADIUS_METERS = 50;
 
 // Geo-fencing utility function
 const calculateDistance = (lat1: number, lon1: number, lat2: number, lon2: number): number => {
@@ -405,7 +405,7 @@ const EmployeeTerminal: React.FC = () => {
                 <h3 className="text-xl font-black italic tracking-tight">Location Verification</h3>
                 <p className="text-slate-400 text-[9px] font-black uppercase tracking-[0.4em]">GEOLOCATION SECURITY REQUIRED</p>
               </div>
-              <p className="text-slate-300 text-xs leading-relaxed">This system requires your office location to verify check-in/out authenticity. You must be within 5 meters of the designated office area. Your GPS coordinates will be recorded for security purposes.</p>
+              <p className="text-slate-300 text-xs leading-relaxed">This system requires your office location to verify check-in/out authenticity. You must be within 50 meters of the designated office area. Your GPS coordinates will be recorded for security purposes.</p>
               <div className="grid grid-cols-2 gap-3">
                 <button onClick={() => { setActiveAction(null); setShowLocationPrompt(false); }} className="py-3 bg-white/5 text-slate-400 rounded-xl font-black text-[8px] uppercase tracking-widest hover:bg-white/10 transition-all">Cancel</button>
                 <button onClick={async () => {
