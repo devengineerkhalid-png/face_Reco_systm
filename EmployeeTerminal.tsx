@@ -8,6 +8,32 @@ import { LocationIcon, SecurityIcon, CheckIcon } from './components/Icons';
 
 const MS_PER_HOUR = 60 * 60 * 1000;
 
+// Geo-fencing constants
+const OFFICE_LATITUDE = 34.056531224922225;
+const OFFICE_LONGITUDE = 71.56669378657806;
+const ALLOWED_RADIUS_METERS = 5;
+
+// Geo-fencing utility function
+const calculateDistance = (lat1: number, lon1: number, lat2: number, lon2: number): number => {
+  const R = 6371e3; // Earth's radius in meters
+  const φ1 = lat1 * Math.PI / 180;
+  const φ2 = lat2 * Math.PI / 180;
+  const Δφ = (lat2 - lat1) * Math.PI / 180;
+  const Δλ = (lon2 - lon1) * Math.PI / 180;
+
+  const a = Math.sin(Δφ / 2) * Math.sin(Δφ / 2) +
+            Math.cos(φ1) * Math.cos(φ2) *
+            Math.sin(Δλ / 2) * Math.sin(Δλ / 2);
+  const c = 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+
+  return R * c;
+};
+
+const isWithinGeoFence = (latitude: number, longitude: number): boolean => {
+  const distance = calculateDistance(latitude, longitude, OFFICE_LATITUDE, OFFICE_LONGITUDE);
+  return distance <= ALLOWED_RADIUS_METERS;
+};
+
 const EmployeeTerminal: React.FC = () => {
   const [users, setUsers] = useState<User[]>([]);
   const [attendance, setAttendance] = useState<AttendanceRecord[]>([]);
@@ -126,6 +152,33 @@ const EmployeeTerminal: React.FC = () => {
       setStatus({ type: 'error', message: 'Location permission required. Request permission first.' });
       return;
     }
+
+    // Get current location for geo-fencing check
+    const currentLocation = await new Promise<{ latitude: number, longitude: number } | undefined>((res) => {
+      navigator.geolocation.getCurrentPosition(
+        (p) => res({ latitude: p.coords.latitude, longitude: p.coords.longitude }),
+        () => res(undefined),
+        { timeout: 3000, enableHighAccuracy: true }
+      );
+    });
+
+    if (!currentLocation) {
+      setStatus({ type: 'error', message: 'Unable to get current location. Please check GPS.' });
+      soundService.playError();
+      return;
+    }
+
+    // Check if within geo-fence
+    if (!isWithinGeoFence(currentLocation.latitude, currentLocation.longitude)) {
+      setStatus({ type: 'error', message: 'Outside of geo-fencing area. Check-in/out blocked.' });
+      soundService.playError();
+      setTimeout(() => {
+        setActiveAction(null);
+        setStatus({ type: 'idle', message: '' });
+      }, 3000);
+      return;
+    }
+
     setStatus({ type: 'loading', message: 'Matching Neural Profile...' });
     try {
       const result = await recognizeFaceLocal(data.image, users);
@@ -160,7 +213,7 @@ const EmployeeTerminal: React.FC = () => {
               return;
             }
           }
-          
+
           soundService.playSuccess();
           finalizeAttendance(user.id, result.confidence, activeAction as AttendanceType);
         }
@@ -324,7 +377,7 @@ const EmployeeTerminal: React.FC = () => {
                 <h3 className="text-xl font-black italic tracking-tight">Location Verification</h3>
                 <p className="text-slate-400 text-[9px] font-black uppercase tracking-[0.4em]">GEOLOCATION SECURITY REQUIRED</p>
               </div>
-              <p className="text-slate-300 text-xs leading-relaxed">This system requires your office location to verify check-in/out authenticity. Your GPS coordinates will be recorded for security purposes.</p>
+              <p className="text-slate-300 text-xs leading-relaxed">This system requires your office location to verify check-in/out authenticity. You must be within 5 meters of the designated office area. Your GPS coordinates will be recorded for security purposes.</p>
               <div className="grid grid-cols-2 gap-3">
                 <button onClick={() => { setActiveAction(null); setShowLocationPrompt(false); }} className="py-3 bg-white/5 text-slate-400 rounded-xl font-black text-[8px] uppercase tracking-widest hover:bg-white/10 transition-all">Cancel</button>
                 <button onClick={async () => {
